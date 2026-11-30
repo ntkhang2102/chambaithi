@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.2.0';
+  var VERSION = '1.2.1';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -1072,7 +1072,7 @@
       document.body.style.overflow = 'hidden';
       history.pushState({ scan: 1 }, '');
       if (files && files.length) { S.queue = files.slice(); $('#scanHint').textContent = 'Đang chấm ' + files.length + ' ảnh…'; nextFile(); }
-      else startCam();
+      else { playVideo.auto = false; S.simple = false; startCam(); }
     }
     function updCount() { $('#scanCount').textContent = S.mode === 'key' ? S.T.name : ('Đã lưu ' + (S.ex.results || []).length + ' bài' + (S.saved ? ' (+' + S.saved + ' lần này)' : '')); }
     function inAppBrowser() {
@@ -1088,6 +1088,24 @@
       var el = $('#scanStart');
       $('#scanHint').innerHTML = html;
       el.hidden = !retry;
+    }
+    // iPhone đôi khi giữ khung video đen: thay bằng một thẻ <video> mới
+    function freshVideo() {
+      var nv = document.createElement('video');
+      nv.id = 'video'; nv.muted = true; nv.autoplay = true; nv.playsInline = true;
+      nv.setAttribute('playsinline', ''); nv.setAttribute('webkit-playsinline', ''); nv.setAttribute('muted', ''); nv.setAttribute('autoplay', '');
+      video.parentNode.replaceChild(nv, video); video = nv;
+    }
+    function camDiag() {
+      var t = S.track, st = window.navigator.standalone ? 'app ngoài màn hình chính' : 'trình duyệt';
+      return '<br><small style="opacity:.75">[' + st + (t ? ' · track ' + t.readyState + (t.muted ? ', bị tắt tiếng' : '') : ' · chưa có track') + ' · video ' + video.readyState + ' ' + video.videoWidth + '×' + video.videoHeight + ']</small>';
+    }
+    function restartCam() {
+      if (S.stream) S.stream.getTracks().forEach(function (t) { t.stop(); });
+      S.stream = null; S.track = null; clearTimeout(S.timer);
+      freshVideo();
+      S.simple = true;
+      startCam();
     }
     function startCam() {
       camMsg('Đang mở camera…');
@@ -1109,11 +1127,15 @@
           return attempt(i + 1);
         });
       };
-      attempt(0).then(function (st) {
+      attempt(S.simple ? 1 : 0).then(function (st) {
         if ($('#scanner').hidden) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
         S.stream = st; S.track = st.getVideoTracks()[0];
+        if (S.track) {
+          S.track.onended = function () { if (S.stream === st) camMsg('Camera đã bị ngắt (ứng dụng khác dùng camera?). Chạm “Bật camera”.', true); };
+        }
         video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', ''); video.muted = true;
         video.srcObject = st;
+        video.onloadedmetadata = function () { video.play().catch(function () { }); };
         playVideo();
         try {
           var caps = S.track.getCapabilities ? S.track.getCapabilities() : {};
@@ -1136,7 +1158,12 @@
       var ok = function () { camMsg('Đưa cả tờ phiếu vào khung, thấy đủ 4 ô vuông đen ở góc'); };
       if (p && p.then) p.then(ok).catch(function () { camMsg('Chạm “Bật camera” để bắt đầu.', true); });
       else ok();
-      setTimeout(function () { if (S.stream && !video.videoWidth && !$('#scanner').hidden) camMsg('Camera chưa hiện hình. Chạm “Bật camera”.', true); }, 3500);
+      setTimeout(function () {
+        if (!S.stream || video.videoWidth || $('#scanner').hidden) return;
+        // lần đầu: tự mở lại một lần với thẻ video mới
+        if (!playVideo.auto) { playVideo.auto = true; restartCam(); return; }
+        camMsg('Camera chưa hiện hình. Chạm “Bật camera” để mở lại, hoặc dùng nút 📷 bên dưới để chụp bằng camera của máy.' + camDiag(), true);
+      }, 3000);
     }
     function stopCam() {
       clearTimeout(S.timer);
@@ -1310,7 +1337,7 @@
       $('#kcSkip').onclick = function () { box.hidden = true; S.showing = false; S.stable = 0; if (S.stream) loop(); };
     }
 
-    $('#scanStart').onclick = function () { if (S.stream) { playVideo(); } else startCam(); };
+    $('#scanStart').onclick = function () { $('#scanStart').hidden = true; restartCam(); };
     $('#scanClose').onclick = function () { if (history.state && history.state.scan) history.back(); else close(); };
     window.addEventListener('popstate', function () { if (!$('#scanner').hidden) close(); });
     $('#scanShot').onclick = function () { if (S.stream && video.videoWidth && !S.showing && !S.busy) captureVideo(); };
