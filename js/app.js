@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.4.0';
+  var VERSION = '1.4.1';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -1258,6 +1258,12 @@
       p.then(function () {
         S.busy = false;
         var ok = outs.filter(function (o) { return o.r && o.r.ok; });
+        // Phần III: lấy độ đậm trung bình của từng ô qua các khung hình rồi mới đọc
+        if (ok.length > 1) ok[0].r.marks.forEach(function (m, i) {
+          if (m.b.t !== 'short') return;
+          var sum = 0, n = 0; ok.forEach(function (o) { var mm = o.r.marks[i]; if (mm && mm.b.t === 'short') { sum += mm.f || 0; n++; } });
+          ok.forEach(function (o) { if (o.r.marks[i]) o.r.marks[i].f = sum / n; });
+        });
         ok.forEach(function (o) { fixShort(o.r, S.T, S.ex); });
         if (!ok.length) {
           S.showing = false;
@@ -1384,36 +1390,54 @@
       (r.marks || []).forEach(function (m) { if (m.b.t === 'short') { var k = m.b.s + '|' + m.b.q; (groups[k] = groups[k] || []).push(m); } });
       var pk = null; try { var g0 = Report.grade(T, ex, r); pk = g0.noKey ? null : ex.keys[g0.code]; } catch (e) { }
       r.sus = r.sus || {};
-      Object.keys(groups).forEach(function (k) {
-        var p = k.split('|'), si = +p[0], q = +p[1], ms = groups[k], cols = [];
-        ms.forEach(function (m) { (cols[m.b.col] = cols[m.b.col] || []).push(m); });
+      // Tìm cách đọc hợp lệ tốt nhất. minF: ô mờ nhất còn xét; per: số ô xét mỗi cột; want: chỉ nhận số cùng dạng đáp án
+      function search(cols, minF, per, ks, want) {
         var opts = cols.map(function (c) {
           var o = [null];
-          (c || []).filter(function (m) { return (m.f || 0) >= thrS * 0.75; }).sort(function (a, b) { return b.f - a.f; }).slice(0, 2).forEach(function (m) { o.push(m); });
+          (c || []).filter(function (m) { return (m.f || 0) >= minF; }).sort(function (a, b) { return b.f - a.f; }).slice(0, per).forEach(function (m) { o.push(m); });
           return o;
         });
-        var key = pk && pk[si] ? String(pk[si][q] == null ? '' : pk[si][q]).split(/[|;]/)[0] : '';
-        var ks = key ? shapeOf(key) : null, best = null;
+        var best = null;
         (function walk(ci, chosen) {
           if (ci === opts.length) {
             var idx = [], str = '', sc = 0;
             chosen.forEach(function (m, c) { if (m) { idx.push(c); str += m.b.v; sc += m.f - thrS; } });
-            if (!str) { sc -= 0.05; }
+            if (!str) sc -= 0.05;
             else {
               if (!validShort(str)) return;
               if (idx[idx.length - 1] - idx[0] + 1 !== idx.length) return; // có cột trống ở giữa
-              if (ks) { var s2 = shapeOf(str); if (s2.neg === ks.neg && s2.dec === ks.dec) sc += 0.12; }
+              if (ks) { var s2 = shapeOf(str), same = s2.neg === ks.neg && s2.dec === ks.dec; if (want && !same) return; if (same) sc += 0.12; }
             }
+            if (want && !str) return;
             if (!best || sc > best.sc) best = { sc: sc, v: str || null, on: chosen.filter(Boolean) };
             return;
           }
           opts[ci].forEach(function (m) { chosen[ci] = m; walk(ci + 1, chosen); });
         })(0, []);
+        return best;
+      }
+      Object.keys(groups).forEach(function (k) {
+        var p = k.split('|'), si = +p[0], q = +p[1], ms = groups[k], cols = [], id = 's' + si + '_' + q;
+        ms.forEach(function (m) { (cols[m.b.col] = cols[m.b.col] || []).push(m); });
+        var key = pk && pk[si] ? String(pk[si][q] == null ? '' : pk[si][q]).split(/[|;]/)[0] : '';
+        var ks = key ? shapeOf(key) : null;
         var orig = r.ans[si] ? r.ans[si][q] : null;
-        if (best && best.v !== orig) { r.ans[si][q] = best.v; r.sus['s' + si + '_' + q] = 'auto'; ms.forEach(function (m) { m.on = best.on.indexOf(m) >= 0; }); }
+        var best = search(cols, thrS * 0.75, 2, ks, false);
+        var mismatch = function (v) { return v && ks && (shapeOf(v).dec !== ks.dec || shapeOf(v).neg !== ks.neg); };
+        // Khác dạng đáp án (VD đáp án số nguyên mà đọc ra 0,02): đọc lại kỹ hơn – xét cả ô mờ, thử bỏ / thêm từng ô
+        if (best && mismatch(best.v)) {
+          var deep = search(cols, thrS * 0.45, 3, ks, true);
+          if (deep && deep.sc >= best.sc - 0.45) { best = deep; r.sus[id] = 'recheck'; }
+          else r.sus[id] = 'shape';
+        }
+        if (best) {
+          if (best.v !== orig && !r.sus[id]) r.sus[id] = 'auto';
+          r.ans[si][q] = best.v;
+          ms.forEach(function (m) { m.on = best.on.indexOf(m) >= 0; });
+        }
         var cur = r.ans[si][q];
-        if (cur && (!validShort(cur) || (ks && (shapeOf(cur).dec !== ks.dec || shapeOf(cur).neg !== ks.neg)))) r.sus['s' + si + '_' + q] = r.sus['s' + si + '_' + q] || 'shape';
-        if (cur === '?') r.sus['s' + si + '_' + q] = 'bad';
+        if (cur && !validShort(cur)) r.sus[id] = 'bad';
+        if (!best && cur) r.sus[id] = 'bad';
       });
       return r;
     }
@@ -1441,7 +1465,7 @@
         var multi = 0; g.items.forEach(function (it) { if (it.stu && it.stu.length > 1 && it.type !== 'short') multi++; });
         if (multi) warns.push(multi + ' câu tô 2 ô');
         var nsus = Object.keys(res.sus || {}).length;
-        if (nsus) warns.push(nsus + ' câu Phần III cần xem lại (ô vàng)');
+        if (nsus) warns.push(nsus + ' câu Phần III đã đọc lại / cần xem (ô vàng)');
         return { g: g, s: s, dup: dup, warns: warns };
       }
       function drawView(g) {
