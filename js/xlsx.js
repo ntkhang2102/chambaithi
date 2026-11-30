@@ -29,45 +29,73 @@
   }
 
   // ---------- Kiểu ô ----------
-  // font: 0 thường, 1 đậm, 2 đậm 14, 3 đỏ đậm, 4 nghiêng
-  // fill: 0 none, 1 gray125, 2 xám, 3 đỏ nhạt, 4 xanh nhạt, 5 vàng nhạt, 6 xanh lá nhạt
+  // font: 0 thường, 1 đậm, 2 tiêu đề (đậm 14, xanh đậm), 3 đỏ đậm, 4 nghiêng xám, 5 đậm trắng, 6 đậm xanh đậm, 7 nâu cam, 8 đậm xanh lá
+  // fill: 0 none, 1 gray125, 2 xanh đậm (tiêu đề cột), 3 đỏ nhạt, 4 xanh nhạt, 5 vàng nhạt, 6 xanh lá nhạt, 7 xanh xám nhạt (nhãn), 8 sọc nhạt, 9 vàng cam
+  // [font, fill, có khung mảnh, định dạng số, căn lề, xuống dòng]
   var STYLES = {
     '': [0, 0, 0, 0, 'general'],
     title: [2, 0, 0, 0, 'left'],
     bold: [1, 0, 0, 0, 'left'],
-    h: [1, 2, 1, 0, 'center', 1],
+    h: [5, 2, 1, 0, 'center', 1],
+    h2: [6, 7, 1, 0, 'center', 1],
     c: [0, 0, 1, 0, 'center'],
     l: [0, 0, 1, 0, 'left'],
     n2: [0, 0, 1, 164, 'center'],
     n2b: [1, 4, 1, 164, 'center'],
     bad: [3, 3, 1, 0, 'center'],
-    blank: [3, 5, 1, 0, 'center'],
+    warn: [7, 9, 1, 0, 'center'],
+    blank: [7, 5, 1, 0, 'center'],
     sum: [1, 4, 1, 0, 'center'],
     pct: [0, 4, 1, 165, 'center'],
-    good: [0, 6, 1, 0, 'center'],
+    good: [8, 6, 1, 0, 'center'],
     it: [4, 0, 0, 0, 'left']
   };
-  var SKEYS = Object.keys(STYLES);
+  var ZEBRA = { c: 1, l: 1, n2: 1 };
+  // Khung đậm: sh.boxes = [[r0, c0, r1, c1], ...] (chỉ số từ 0, gồm cả 2 đầu) → mỗi ô nhận mặt nạ cạnh đậm: 1 trái, 2 phải, 4 trên, 8 dưới
+  function edges(sh) {
+    var m = {};
+    (sh.boxes || []).forEach(function (b) {
+      var r0 = b[0], c0 = b[1], r1 = b[2], c1 = b[3], r, c;
+      var add = function (r, c, bit) { var k = r + ',' + c; m[k] = (m[k] || 0) | bit; };
+      for (r = r0; r <= r1; r++) { add(r, c0, 1); add(r, c1, 2); }
+      for (c = c0; c <= c1; c++) { add(r0, c, 4); add(r1, c, 8); }
+    });
+    return m;
+  }
+  function zebraOn(sh, r) { var z = sh.zebra; return !!(z && r >= z[0] && r <= z[1] && (r - z[0]) % 2 === 1); }
+  var XF, XFL;
+  function xfIndex(st, mask, zebra) {
+    var s = STYLES[st] || STYLES[''];
+    var fill = zebra && ZEBRA[st] ? 8 : s[1];
+    var border = mask ? (s[2] ? 1 : 17) + mask : (s[2] ? 1 : 0);
+    var key = [s[0], fill, border, s[3], s[4], s[5] ? 1 : 0].join('|');
+    if (XF[key] == null) { XF[key] = XFL.length; XFL.push(key); }
+    return XF[key];
+  }
   function stylesXml() {
-    var xfs = SKEYS.map(function (k) {
-      var s = STYLES[k];
-      var al = s[4] === 'general' ? '' : '<alignment horizontal="' + s[4] + '" vertical="center"' + (s[5] ? ' wrapText="1"' : '') + '/>';
+    var xfs = XFL.map(function (key) {
+      var s = key.split('|');
+      var al = s[4] === 'general' ? '' : '<alignment horizontal="' + s[4] + '" vertical="center"' + (s[5] === '1' ? ' wrapText="1"' : '') + '/>';
       return '<xf numFmtId="' + s[3] + '" fontId="' + s[0] + '" fillId="' + s[1] + '" borderId="' + s[2] + '" xfId="0"' +
-        (s[3] ? ' applyNumberFormat="1"' : '') + ' applyFont="1" applyFill="1" applyBorder="1"' + (al ? ' applyAlignment="1">' + al + '</xf>' : '/>');
+        (s[3] !== '0' ? ' applyNumberFormat="1"' : '') + ' applyFont="1" applyFill="1" applyBorder="1"' + (al ? ' applyAlignment="1">' + al + '</xf>' : '/>');
     }).join('');
     var fill = function (rgb) { return '<fill><patternFill patternType="solid"><fgColor rgb="FF' + rgb + '"/><bgColor indexed="64"/></patternFill></fill>'; };
+    var font = function (b, i, sz, rgb) { return '<font>' + (b ? '<b/>' : '') + (i ? '<i/>' : '') + '<sz val="' + sz + '"/>' + (rgb ? '<color rgb="FF' + rgb + '"/>' : '') + '<name val="Times New Roman"/></font>'; };
+    var side = function (tag, thick, thin) { return thick ? '<' + tag + ' style="medium"><color rgb="FF1F2937"/></' + tag + '>' : thin ? '<' + tag + ' style="thin"><color rgb="FFB4BCC8"/></' + tag + '>' : '<' + tag + '/>'; };
+    var borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>'];
+    [1, 0].forEach(function (thin) {
+      for (var m = 0; m < 16; m++) borders.push('<border>' + side('left', m & 1, thin) + side('right', m & 2, thin) + side('top', m & 4, thin) + side('bottom', m & 8, thin) + '<diagonal/></border>');
+    });
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       '<numFmts count="2"><numFmt numFmtId="164" formatCode="0.00"/><numFmt numFmtId="165" formatCode="0%"/></numFmts>' +
-      '<fonts count="5"><font><sz val="11"/><name val="Times New Roman"/></font><font><b/><sz val="11"/><name val="Times New Roman"/></font>' +
-      '<font><b/><sz val="14"/><name val="Times New Roman"/></font><font><b/><sz val="11"/><color rgb="FFC00000"/><name val="Times New Roman"/></font>' +
-      '<font><i/><sz val="11"/><name val="Times New Roman"/></font></fonts>' +
-      '<fills count="7"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
-      fill('D9D9D9') + fill('FFC7CE') + fill('DDEBF7') + fill('FFF2CC') + fill('E2EFDA') + '</fills>' +
-      '<borders count="2"><border><left/><right/><top/><bottom/><diagonal/></border>' +
-      '<border><left style="thin"><color rgb="FF808080"/></left><right style="thin"><color rgb="FF808080"/></right><top style="thin"><color rgb="FF808080"/></top><bottom style="thin"><color rgb="FF808080"/></bottom><diagonal/></border></borders>' +
+      '<fonts count="9">' + font(0, 0, 11) + font(1, 0, 11) + font(1, 0, 14, '1F4E79') + font(1, 0, 11, '9C0006') + font(0, 1, 10, '595959') +
+      font(1, 0, 11, 'FFFFFF') + font(1, 0, 11, '1F4E79') + font(0, 0, 11, '9C5700') + font(1, 0, 11, '006100') + '</fonts>' +
+      '<fills count="10"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+      fill('1F4E79') + fill('FFC7CE') + fill('DDEBF7') + fill('FFF2CC') + fill('C6EFCE') + fill('D6E4F0') + fill('F2F6FA') + fill('FFEB9C') + '</fills>' +
+      '<borders count="' + borders.length + '">' + borders.join('') + '</borders>' +
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-      '<cellXfs count="' + SKEYS.length + '">' + xfs + '</cellXfs>' +
+      '<cellXfs count="' + XFL.length + '">' + xfs + '</cellXfs>' +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
   }
 
@@ -85,21 +113,25 @@
       o.push('<cols>' + sh.cols.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>');
     }
     o.push('<sheetData>');
-    sh.rows.forEach(function (row, ri) {
-      if (!row) return;
-      var ht = sh.heights && sh.heights[ri];
+    var E = edges(sh), maxR = sh.rows.length, maxC = {};
+    Object.keys(E).forEach(function (k) { var p = k.split(','), r = +p[0], c = +p[1]; maxR = Math.max(maxR, r + 1); maxC[r] = Math.max(maxC[r] || 0, c + 1); });
+    for (var ri = 0; ri < maxR; ri++) {
+      var row = sh.rows[ri] || [], nC = Math.max(row.length, maxC[ri] || 0);
+      if (!nC) continue;
+      var ht = sh.heights && sh.heights[ri], zb = zebraOn(sh, ri);
       o.push('<row r="' + (ri + 1) + '"' + (ht ? ' ht="' + ht + '" customHeight="1"' : '') + '>');
-      row.forEach(function (cell, ci) {
-        if (cell == null) return;
+      for (var ci = 0; ci < nC; ci++) {
+        var cell = row[ci], mask = E[ri + ',' + ci] || 0;
+        if (cell == null && !mask) continue;
         var v = cell, st = '';
-        if (typeof cell === 'object' && !(cell instanceof Date)) { v = cell.v; st = cell.s || ''; }
-        var sIdx = Math.max(0, SKEYS.indexOf(st)), ref = colName(ci) + (ri + 1);
-        if (v == null || v === '') { if (sIdx) o.push('<c r="' + ref + '" s="' + sIdx + '"/>'); return; }
+        if (cell && typeof cell === 'object' && !(cell instanceof Date)) { v = cell.v; st = cell.s || ''; }
+        var sIdx = xfIndex(st, mask, zb), ref = colName(ci) + (ri + 1);
+        if (v == null || v === '') { if (sIdx) o.push('<c r="' + ref + '" s="' + sIdx + '"/>'); continue; }
         if (typeof v === 'number' && isFinite(v)) o.push('<c r="' + ref + '" s="' + sIdx + '"><v>' + v + '</v></c>');
         else o.push('<c r="' + ref + '" s="' + sIdx + '" t="inlineStr"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>');
-      });
+      }
       o.push('</row>');
-    });
+    }
     o.push('</sheetData>');
     if (sh.merges && sh.merges.length) o.push('<mergeCells count="' + sh.merges.length + '">' + sh.merges.map(function (m) { return '<mergeCell ref="' + m + '"/>'; }).join('') + '</mergeCells>');
     o.push('<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>');
@@ -128,8 +160,10 @@
     files.push({ name: 'xl/_rels/workbook.xml.rels', data: utf8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
       sheets.map(function (s, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') +
       '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>') });
+    XF = {}; XFL = []; xfIndex('', 0, false); // kiểu 0 = mặc định
+    var sx = sheets.map(function (s) { return utf8(sheetXml(s)); });
     files.push({ name: 'xl/styles.xml', data: utf8(stylesXml()) });
-    sheets.forEach(function (s, i) { files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: utf8(sheetXml(s)) }); });
+    sx.forEach(function (d, i) { files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: d }); });
     return zip(files);
   }
 
@@ -198,7 +232,7 @@
     });
   }
 
-  var api = { write: write, read: read, colName: colName };
+  var api = { write: write, read: read, colName: colName, edges: edges, zebraOn: zebraOn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.XLSX = api;
 })(this);

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.8.0';
+  var VERSION = '1.9.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -46,7 +46,26 @@
 
   function examById(id) { return D.exams.filter(function (e) { return e.id === id; })[0]; }
   function classById(id) { return D.classes.filter(function (c) { return c.id === id; })[0]; }
-  function classesOf(exam) { return ((exam && exam.classIds) || []).map(classById).filter(Boolean); }
+  function classesOf(exam) {
+    if (!exam) return [];
+    var cs = (exam.classIds || []).map(classById).filter(Boolean);
+    // v1.9: bài tạo khi chưa gắn lớp (hoặc gắn nhầm lớp không có SBD nào khớp) → tự tìm lớp theo SBD đã quét và gắn luôn
+    var rs = exam.results || [];
+    if (rs.length && D.classes.length) {
+      var hit = function (c) { return rs.some(function (r) { return Report.findStudent(c.students, r.sbd); }); };
+      if (!cs.some(hit)) {
+        var found = D.classes.filter(function (c) {
+          var n = rs.filter(function (r) { return Report.findStudent(c.students, r.sbd); }).length;
+          return n >= Math.max(1, Math.min(3, Math.ceil(rs.length * 0.2)));
+        });
+        if (found.length) {
+          exam.classIds = found.map(function (c) { return c.id; }); cs = found;
+          clearTimeout(classesOf.t); classesOf.t = setTimeout(function () { save(); }, 0);
+        }
+      }
+    }
+    return cs;
+  }
   function classLabel(exam) { return classesOf(exam).map(function (c) { return c.name; }).join(', '); }
   function studentsOf(exam) {
     var out = [];
@@ -182,7 +201,16 @@
   }
 
   // ---------- Hiển thị bảng thống kê trong app + lưu ảnh ----------
-  var XFILL = { h: '#d9d9d9', bad: '#ffc7ce', blank: '#fff2cc', sum: '#ddebf7', pct: '#ddebf7', n2b: '#ddebf7', good: '#e2efda' };
+  // Bảng màu dùng chung cho bảng trong app + ảnh PNG (khớp với file Excel)
+  var XFILL = { h: '#1f4e79', h2: '#d6e4f0', bad: '#ffc7ce', warn: '#ffeb9c', blank: '#fff2cc', sum: '#ddebf7', pct: '#ddebf7', n2b: '#ddebf7', good: '#c6efce' };
+  var XINK = { h: '#ffffff', h2: '#1f4e79', bad: '#9c0006', warn: '#9c5700', blank: '#9c5700', good: '#006100', it: '#595959', title: '#1f4e79' };
+  var XZEBRA = { c: 1, l: 1, n2: 1 }, XLINE = '#1f2937';
+  function spanMask(E, r, c, sp) {
+    var rs = sp ? sp.rs : 1, cs = sp ? sp.cs : 1, m = 0, i;
+    for (i = 0; i < rs; i++) { m |= (E[(r + i) + ',' + c] || 0) & 1; m |= (E[(r + i) + ',' + (c + cs - 1)] || 0) & 2; }
+    for (i = 0; i < cs; i++) { m |= (E[r + ',' + (c + i)] || 0) & 4; m |= (E[(r + rs - 1) + ',' + (c + i)] || 0) & 8; }
+    return m;
+  }
   function cellText(v, st) {
     if (v == null) return '';
     if (st === 'pct' && typeof v === 'number') return Math.round(v * 100) + '%';
@@ -204,7 +232,7 @@
   }
   function refRC(ref) { var m = /^([A-Z]+)(\d+)$/.exec(ref), c = 0; for (var i = 0; i < m[1].length; i++) c = c * 26 + m[1].charCodeAt(i) - 64; return { r: +m[2] - 1, c: c - 1 }; }
   function sheetHtml(sh) {
-    var L = sheetLayout(sh), h = ['<div class="xwrap"><table class="xt"><colgroup>'];
+    var L = sheetLayout(sh), E = XLSX.edges(sh), h = ['<div class="xwrap"><table class="xt" style="width:' + L.widths.reduce(function (a, b) { return a + b; }, 0) + 'px"><colgroup>'];
     L.widths.forEach(function (w) { h.push('<col style="width:' + w + 'px">'); });
     h.push('</colgroup>');
     var stickyCol = sh.kind === 'class' ? 3 : (sh.kind === 'rank' || sh.kind === 'wrong' || sh.kind === 'grade' ? 1 : (sh.kind === 'map' ? 0 : -1));
@@ -219,6 +247,12 @@
         var sp = L.span[r + ',' + c], attrs = sp ? (sp.rs > 1 ? ' rowspan="' + sp.rs + '"' : '') + (sp.cs > 1 ? ' colspan="' + sp.cs + '"' : '') : '';
         var k = ['x-' + (st || 'n')];
         if (c === stickyCol) k.push('xstick');
+        if (XZEBRA[st] && XLSX.zebraOn(sh, r)) k.push('xz');
+        var m = spanMask(E, r, c, sp), sh2 = [];
+        if (m & 1) sh2.push('inset 2px 0 0 ' + XLINE); if (m & 2) sh2.push('inset -2px 0 0 ' + XLINE);
+        if (m & 4) sh2.push('inset 0 2px 0 ' + XLINE); if (m & 8) sh2.push('inset 0 -2px 0 ' + XLINE);
+        if (c === stickyCol) sh2.push('2px 0 3px -1px rgba(0,0,0,.15)');
+        if (sh2.length) attrs += ' style="box-shadow:' + sh2.join(',') + '"';
         h.push('<td class="' + k.join(' ') + '"' + attrs + '>' + esc(cellText(v, st)).replace(/\n/g, '<br>') + '</td>');
       }
       h.push('</tr>');
@@ -234,7 +268,7 @@
     var cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S;
     var c = cv.getContext('2d'); c.scale(S, S);
     c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
-    c.fillStyle = '#000'; c.font = 'bold 16px "Times New Roman", serif'; c.textBaseline = 'middle'; c.fillText(L.title, pad, pad + 12);
+    c.fillStyle = XINK.title; c.font = 'bold 16px "Times New Roman", serif'; c.textBaseline = 'middle'; c.fillText(L.title, pad, pad + 12);
     var xs = [pad]; L.widths.forEach(function (w, i) { xs.push(xs[i] + w); });
     var ys = [pad + titleH]; heights.forEach(function (h, i) { ys.push(ys[i] + h); });
     for (var r = L.start; r < L.rows.length; r++) {
@@ -246,12 +280,13 @@
         if (cell == null) continue;
         var sp = L.span[r + ',' + col] || { rs: 1, cs: 1 };
         var x = xs[col], y = ys[ri], w = xs[Math.min(L.nc, col + sp.cs)] - x, hh = ys[Math.min(heights.length, ri + sp.rs)] - y;
-        var bordered = ['h', 'c', 'l', 'n2', 'n2b', 'bad', 'blank', 'sum', 'pct', 'good'].indexOf(st) >= 0;
-        if (XFILL[st]) { c.fillStyle = XFILL[st]; c.fillRect(x, y, w, hh); }
-        if (bordered) { c.strokeStyle = '#9ca3af'; c.lineWidth = 0.6; c.strokeRect(x + 0.3, y + 0.3, w, hh); }
+        var bordered = ['h', 'h2', 'c', 'l', 'n2', 'n2b', 'bad', 'warn', 'blank', 'sum', 'pct', 'good'].indexOf(st) >= 0;
+        var fillC = XFILL[st] || (XZEBRA[st] && XLSX.zebraOn(sh, r) ? '#f2f6fa' : null);
+        if (fillC) { c.fillStyle = fillC; c.fillRect(x, y, w, hh); }
+        if (bordered) { c.strokeStyle = '#b4bcc8'; c.lineWidth = 0.6; c.strokeRect(x + 0.3, y + 0.3, w, hh); }
         var t = cellText(v, st); if (!t) continue;
-        c.fillStyle = st === 'bad' || st === 'blank' ? '#c00000' : '#111';
-        c.font = (st === 'h' || st === 'bold' || st === 'sum' || st === 'n2b' || st === 'bad' ? 'bold ' : '') + (st === 'it' ? 'italic ' : '') + '12px "Times New Roman", serif';
+        c.fillStyle = XINK[st] || '#111';
+        c.font = (st === 'h' || st === 'h2' || st === 'bold' || st === 'sum' || st === 'n2b' || st === 'bad' || st === 'good' ? 'bold ' : '') + (st === 'it' ? 'italic ' : '') + '12px "Times New Roman", serif';
         c.save(); if (bordered) { c.beginPath(); c.rect(x, y, w, hh); c.clip(); }
         var lines = t.split('\n'), center = st !== 'l' && st !== 'bold' && st !== 'it' && st !== '';
         lines.forEach(function (ln, li) {
@@ -261,6 +296,14 @@
         c.restore();
       }
     }
+    // khung đậm vẽ sau cùng để không bị nền ô che
+    c.strokeStyle = XLINE; c.lineWidth = 1.6; c.lineCap = 'square';
+    (sh.boxes || []).forEach(function (b) {
+      var r0 = Math.max(b[0], L.start) - L.start, r1 = Math.min(b[2], L.rows.length - 1) - L.start;
+      if (r1 < r0 || b[1] >= L.nc) return;
+      var x0 = xs[b[1]], x1 = xs[Math.min(L.nc, b[3] + 1)], y0 = ys[r0], y1 = ys[r1 + 1];
+      c.strokeRect(x0, y0, x1 - x0, y1 - y0);
+    });
     cv.toBlob(function (b) { cb(b); }, 'image/png');
   }
   function shareOrDownload(blob, name, title) {
@@ -1215,7 +1258,7 @@
 
     function open(ex, mode, code, files) {
       S.ex = ex; S.T = tplById(ex.tplId); S.mode = mode; S.code = code; S.saved = 0; S.queue = [];
-      S.stable = 0; S.last = null; S.waitClear = false; S.showing = false;
+      S.stable = 0; S.last = null; S.waitClear = false; S.probe = false; S.lastKey = null; S.showing = false;
       $('#scanner').hidden = false; $('#scanResult').hidden = true;
       $('#scanExam').textContent = mode === 'key' ? 'Quét phiếu đáp án – mã ' + code : ex.name;
       updCount();
@@ -1353,7 +1396,7 @@
     function loop() {
       clearTimeout(S.timer);
       if (!S.stream) return;
-      S.timer = setTimeout(tick, S.busy || !video.videoWidth ? 40 : 120);
+      S.timer = setTimeout(tick, S.busy || !video.videoWidth ? 40 : 90);
     }
     function tick() {
       // iPhone hay tự dừng video (khi mới mở, sau hộp thoại, khi chuyển ứng dụng): cho chạy lại, nếu không camera đứng hình / đen
@@ -1372,19 +1415,25 @@
         if (S.showing) return loop();
         if (!cs) {
           S.stable = 0; S.last = null; drawQuad(null);
-          if (S.waitClear && ++S.clearN >= 3) S.waitClear = false;
+          if (S.waitClear) { S.waitClear = false; S.probe = false; } // đã rút phiếu ra khỏi khung
           return loop();
         }
-        S.clearN = 0;
+        var dist = function (a, b) { return a.reduce(function (s, p, i) { return s + Math.hypot(p[0] - b[i][0], p[1] - b[i][1]); }, 0) / 4; };
+        // v1.9: sau khi lưu, chỉ chờ 0,5 giây rồi tự quét tiếp (không cần rút phiếu ra khỏi khung).
+        // Phiếu dịch chỗ rõ rệt → coi là phiếu mới, quét ngay. Còn đúng tờ cũ thì kết quả giống hệt → bỏ qua.
+        if (S.waitClear) {
+          if (S.savedQuad && dist(cs, S.savedQuad) > Math.max(vw, vh) * 0.04) { S.waitClear = false; S.probe = false; }
+          else if (Date.now() - (S.waitT || 0) >= 500) { S.waitClear = false; S.probe = true; }
+        }
         // phiếu mới vừa đưa vào: ẩn bảng kết quả cũ để thấy rõ camera
-        if (!S.waitClear && S.panel && !$('#scanResult').hidden) { $('#scanResult').hidden = true; $('#scanResult').innerHTML = ''; S.panel = null; }
-        var moved = S.last ? cs.reduce(function (s, p, i) { return s + Math.hypot(p[0] - S.last[i][0], p[1] - S.last[i][1]); }, 0) / 4 : 1e9;
+        if (!S.waitClear && !S.probe && S.panel && !$('#scanResult').hidden) { $('#scanResult').hidden = true; $('#scanResult').innerHTML = ''; S.panel = null; }
+        var moved = S.last ? dist(cs, S.last) : 1e9;
         S.stable = moved < Math.max(vw, vh) * 0.012 ? S.stable + 1 : 1;
         S.last = cs;
         drawQuad(cs, S.waitClear ? '#f59e0b' : (S.stable >= 2 ? '#22c55e' : '#38bdf8'));
         if (S.waitClear) { $('#scanHint').textContent = 'Đã lưu. Đưa phiếu tiếp theo vào khung'; return loop(); }
-        $('#scanHint').textContent = S.stable >= 2 ? 'Giữ yên…' : 'Đã thấy phiếu';
-        if (S.stable >= 3) captureVideo(); else loop();
+        $('#scanHint').textContent = S.probe ? 'Đã lưu. Đang chờ phiếu tiếp theo…' : (S.stable >= 2 ? 'Giữ yên…' : 'Đã thấy phiếu');
+        if (S.stable >= 2) captureVideo(); else loop();
       });
     }
     // Đọc 3 khung hình liên tiếp rồi bỏ phiếu từng ô (giảm lỗi do rung tay, bóng, nhiễu ảnh)
@@ -1402,7 +1451,7 @@
       var outs = [];
       var p = readOne(frames[0]).then(function (o) { outs.push(o); });
       [1, 2].forEach(function () {
-        p = p.then(function () { if (!S.stream) return; return wait(90).then(function () { var f = grabFrame(); return readOne(f).then(function (o) { outs.push(o); }); }); });
+        p = p.then(function () { if (!S.stream) return; return wait(60).then(function () { var f = grabFrame(); return readOne(f).then(function (o) { outs.push(o); }); }); });
       });
       p.then(function () {
         S.busy = false;
@@ -1421,9 +1470,17 @@
           S.stable = 0; loop(); return;
         }
         var best = vote(ok);
+        var key = readKey(best.r);
+        // đúng tờ vừa lưu vẫn nằm trong khung: không chấm lại, tiếp tục chờ phiếu mới
+        if (S.mode !== 'key' && S.lastKey && key === S.lastKey) {
+          S.showing = false; S.waitClear = true; S.probe = false; S.waitT = Date.now(); S.savedQuad = S.last; S.stable = 0;
+          $('#scanHint').textContent = 'Đã lưu. Đưa phiếu tiếp theo vào khung'; loop(); return;
+        }
+        S.probe = false; S.curKey = key;
         showResult(best.r, best.cv, true);
       });
     }
+    function readKey(r) { return [r.sbd, r.made, JSON.stringify(r.ans)].join('|'); }
     function vote(list) {
       if (list.length === 1) return list[0];
       var maj = function (vals) {
@@ -1736,7 +1793,7 @@
         ex.results = ex.results.filter(function (x) { return x !== res; }); ex.results.push(res); if (!was) S.saved++; save();
         persistImg(); updCount(); beep();
         S.showing = false;
-        if (fromCam) { S.waitClear = true; S.stable = 0; loop(); }
+        if (fromCam) { S.lastKey = S.curKey; S.waitClear = true; S.probe = false; S.waitT = Date.now(); S.savedQuad = S.last; S.stable = 0; loop(); }
         paint();
       }
       function removeRes() {
@@ -1745,7 +1802,7 @@
       }
       function done() {
         box.hidden = true; box.innerHTML = ''; S.showing = false; S.panel = null; updCount();
-        if (fromCam) { S.waitClear = true; S.stable = 0; clearOverlay(); loop(); }
+        if (fromCam) { S.lastKey = S.curKey; S.waitClear = true; S.probe = false; S.waitT = Date.now(); S.savedQuad = S.last; S.stable = 0; clearOverlay(); loop(); }
         else nextFile();
       }
       S.panel.done = done;

@@ -237,6 +237,9 @@
     });
   }
 
+  // khung đậm quanh một bảng: viền ngoài + đường dưới dòng tiêu đề
+  function tableBoxes(r0, r1, c0, c1, hr) { var b = [[r0, c0, r1, c1]]; if (hr) b.push([r0, c0, r0 + hr - 1, c1]); return b; }
+
   // ---------- Excel thống kê ----------
   function statsWorkbook(T, exam, classes) { return XL.write(statsSheets(T, exam, classes)); }
   function statsSheets(T, exam, classes) {
@@ -294,9 +297,10 @@
       H.forEach(function (h, i) { rows[2][i] = { v: h, s: 'h' }; for (var r = 3; r <= 5; r++) rows[r][i] = { v: '', s: 'h' }; });
       var E = H.length - 1; // cột ĐIỂM
       merges.push('C3:D3');
-      rows[3][0] = { v: 'THỐNG KÊ CÂU SAI', s: 'h' }; merges.push('A4:' + XLc(E - 1) + '6');
-      rows[3][E] = { v: 'Số HS sai', s: 'h' }; rows[4][E] = { v: '% sai', s: 'h' }; rows[5][E] = { v: 'ĐA gốc', s: 'h' };
-      cfg.forEach(function (c, si) { rows[2][E + 1 + si] = { v: nParts > 1 ? 'PHẦN ' + (si + 1) : 'SỐ CÂU ĐÚNG', s: 'h' }; for (var r = 3; r <= 5; r++) rows[r][E + 1 + si] = { v: '', s: 'h' }; });
+      for (var r3 = 3; r3 <= 5; r3++) for (var i3 = 0; i3 <= E; i3++) rows[r3][i3] = { v: '', s: 'h2' };
+      rows[3][0] = { v: 'THỐNG KÊ CÂU SAI', s: 'h2' }; merges.push('A4:' + XLc(E - 1) + '6');
+      rows[3][E] = { v: 'Số HS sai', s: 'h2' }; rows[4][E] = { v: '% sai', s: 'h2' }; rows[5][E] = { v: 'ĐA gốc', s: 'h2' };
+      cfg.forEach(function (c, si) { rows[2][E + 1 + si] = { v: nParts > 1 ? 'PHẦN ' + (si + 1) : 'SỐ CÂU ĐÚNG', s: 'h' }; for (var r = 3; r <= 5; r++) rows[r][E + 1 + si] = { v: '', s: 'h2' }; });
       heights[2] = 30;
       var done = lines.filter(function (x) { return !x.absent && !x.g.noKey; }), n = done.length;
       cols.forEach(function (col, j) {
@@ -309,7 +313,8 @@
         });
         rows[3][ci] = { v: wrong, s: col.kind === 'tfq' ? 'sum' : 'c' };
         var den = col.kind === 'tfq' ? n * 4 : n;
-        rows[4][ci] = { v: den ? Math.round(wrong * 100 / den) : 0, s: 'c' };
+        var pc = den ? Math.round(wrong * 100 / den) : 0;
+        rows[4][ci] = { v: pc, s: pc >= 50 ? 'bad' : pc >= 30 ? 'warn' : 'c' };
         rows[5][ci] = { v: col.kind === 'tfq' ? '' : baseKeyOf(col), s: 'sum' };
       });
       var r0 = 6, scores = [], sums = cfg.map(function () { return 0; });
@@ -363,7 +368,18 @@
       var widths = [5, 8, 20, 9].concat(withClass ? [7] : []).concat([6, 7]);
       cfg.forEach(function () { widths.push(7.5); });
       cols.forEach(function (c) { widths.push(c.kind === 'short' ? 6.5 : c.kind === 'tfq' ? 5.5 : 3.6); });
-      return { name: name, kind: 'class', rows: rows, merges: merges, cols: widths, freeze: { r: 6, c: E + 1 }, landscape: true, heights: heights };
+      // khung đậm: cả bảng, dòng tiêu đề, khối thống kê câu sai, từng nhóm cột (thông tin / điểm phần / Phần I / từng câu Đúng-Sai / Phần III)
+      var LC = C0 + cols.length - 1, rB = Math.max(5, last - 1);
+      var boxes = [[2, 0, rB, LC], [2, 0, 2, LC], [3, 0, 5, LC], [2, 0, rB, E], [2, E + 1, rB, C0 - 1]];
+      var g0 = null;
+      cols.forEach(function (col, j) {
+        var key = col.kind === 'mcq' || col.kind === 'short' ? 's' + col.s : 's' + col.s + 'q' + col.q;
+        if (!g0 || g0.key !== key) { if (g0) boxes.push([2, C0 + g0.a, rB, C0 + j - 1]); g0 = { key: key, a: j }; }
+      });
+      if (g0) boxes.push([2, C0 + g0.a, rB, LC]);
+      boxes.push([last, E - 1, last, E + nParts]);
+      boxes = boxes.concat(tableBoxes(br + 1, br + 1 + BANDS.length, 0, 5, 1));
+      return { name: name, kind: 'class', rows: rows, merges: merges, cols: widths, freeze: { r: 6, c: E + 1 }, landscape: true, heights: heights, boxes: boxes, zebra: [6, last - 1] };
     }
 
     var sheets = [];
@@ -411,7 +427,11 @@
       gr.push([]); gr.push([{ v: 'SL: số học sinh · %: tỉ lệ trên số bài đã chấm.', s: 'it' }]);
       var lastC = XLc(7 + BANDS.length * 2 - 1);
       gm.push('A2:' + lastC + '2', 'A' + gr.length + ':' + lastC + gr.length);
-      sheets.push({ name: 'XẾP LOẠI', kind: 'grade', rows: gr, merges: gm, cols: [5, 10, 7, 7, 8, 9, 9].concat(BANDS.map(function () { return [6, 7]; }).reduce(function (a, b) { return a.concat(b); }, [])), freeze: { r: 4, c: 2 }, landscape: true, heights: [null, null, 34] });
+      var gLast = 3 + groups.length + (groups.length > 1 ? 1 : 0), gc = 7 + BANDS.length * 2 - 1;
+      var gBox = tableBoxes(2, gLast, 0, gc, 2).concat([[2, 0, gLast, 6]]);
+      BANDS.forEach(function (b, bi) { gBox.push([2, 7 + bi * 2, gLast, 8 + bi * 2]); });
+      if (groups.length > 1) gBox.push([gLast, 0, gLast, gc]);
+      sheets.push({ name: 'XẾP LOẠI', kind: 'grade', boxes: gBox, zebra: [4, gLast - (groups.length > 1 ? 1 : 0)], rows: gr, merges: gm, cols: [5, 10, 7, 7, 8, 9, 9].concat(BANDS.map(function () { return [6, 7]; }).reduce(function (a, b) { return a.concat(b); }, [])), freeze: { r: 4, c: 2 }, landscape: true, heights: [null, null, 34] });
     })();
 
     // ---- Xếp hạng lớp theo tỉ lệ sai ----
@@ -456,7 +476,9 @@
         rk.push(row);
       });
       rk.push([]); rk.push([{ v: 'Tỉ lệ sai càng thấp càng tốt; hạng 1 là lớp làm tốt nhất ở cột đó. Các câu đã quy về đề gốc.', s: 'it' }]);
-      sheets.push({ name: 'XẾP HẠNG LỚP', kind: 'rank', rows: rk, cols: [5, 8, 8, 8].concat(metrics.map(function () { return [11, 6]; }).reduce(function (a, b) { return a.concat(b); }, [])), freeze: { r: 3, c: 2 }, landscape: true, heights: [null, null, 32] });
+      var rLast = 2 + data.length, rBox = tableBoxes(2, rLast, 0, 3 + metrics.length * 2, 1).concat([[2, 0, rLast, 3]]);
+      metrics.forEach(function (m, mi) { rBox.push([2, 4 + mi * 2, rLast, 5 + mi * 2]); });
+      sheets.push({ name: 'XẾP HẠNG LỚP', kind: 'rank', boxes: rBox, zebra: [3, rLast], rows: rk, cols: [5, 8, 8, 8].concat(metrics.map(function () { return [11, 6]; }).reduce(function (a, b) { return a.concat(b); }, [])), freeze: { r: 3, c: 2 }, landscape: true, heights: [null, null, 32] });
     }
 
     // ---- Thống kê câu sai theo đề gốc ----
@@ -476,8 +498,10 @@
       srows.push([{ v: label, s: 'l' }, { v: baseKeyOf(col), s: 'c' }, { v: wrong, s: pct >= 0.5 ? 'bad' : 'c' }, { v: pct, s: 'pct' }, { v: blank, s: 'c' },
         { v: col.kind === 'mcq' ? cnts.A : '', s: 'c' }, { v: col.kind === 'mcq' ? cnts.B : '', s: 'c' }, { v: col.kind === 'mcq' ? cnts.C : '', s: 'c' }, { v: col.kind === 'mcq' ? cnts.D : '', s: 'c' },
         { v: top ? top + ' (' + wv[top] + ')' : '', s: 'c' }]);
+      if (pct >= 0.3 && pct < 0.5) srows[srows.length - 1][2].s = 'warn';
     });
-    sheets.push({ name: 'THỐNG KÊ CÂU SAI', kind: 'wrong', rows: srows, cols: [10, 13, 11, 8, 10, 8, 8, 8, 8, 14], freeze: { r: 4, c: 1 } });
+    var wLast = srows.length - 1;
+    sheets.push({ name: 'THỐNG KÊ CÂU SAI', kind: 'wrong', boxes: tableBoxes(3, wLast, 0, 9, 1).concat([[3, 0, wLast, 4], [3, 5, wLast, 8]]), zebra: [4, wLast], rows: srows, cols: [10, 13, 11, 8, 10, 8, 8, 8, 8, 14], freeze: { r: 4, c: 1 } });
 
     // ---- Bảng thứ tự câu theo mã đề (giống sheet MADE) ----
     var codes = Object.keys(exam.keys || {}).sort();
@@ -488,7 +512,7 @@
       mrows.push(hrow);
       codes.forEach(function (code) {
         var m = code === exam.baseCode ? null : (exam.maps || {})[code];
-        var row = [{ v: 'MÃ ĐỀ ' + code + (code === exam.baseCode ? ' (gốc)' : (m ? '' : ' (chưa nhập)')), s: 'bold' }];
+        var row = [{ v: 'MÃ ĐỀ ' + code + (code === exam.baseCode ? ' (gốc)' : (m ? '' : ' (chưa nhập)')), s: 'h2' }];
         cols.forEach(function (col) {
           if (col.kind === 'tfq') return;
           var cq = m && m[col.s] && m[col.s][col.q] != null ? m[col.s][col.q] : col.q;
@@ -496,7 +520,7 @@
         });
         mrows.push(row);
       });
-      sheets.push({ name: 'MÃ ĐỀ', kind: 'map', rows: mrows, cols: [18].concat(cols.map(function () { return 4.5; })) });
+      sheets.push({ name: 'MÃ ĐỀ', kind: 'map', boxes: tableBoxes(2, mrows.length - 1, 0, hrow.length - 1, 1).concat([[2, 0, mrows.length - 1, 0]]), zebra: [3, mrows.length - 1], rows: mrows, cols: [18].concat(cols.map(function () { return 4.5; })) });
     }
 
     // ---- DATA + danh sách lớp ----
@@ -505,7 +529,7 @@
     if (students.length) {
       var ds = [['STT', 'SBD', 'HỌ', 'TÊN', 'LỚP'].map(function (h) { return { v: h, s: 'h' }; })];
       students.forEach(function (s, i) { ds.push([{ v: i + 1, s: 'c' }, { v: +sbdKey(s.sbd) || s.sbd, s: 'c' }, { v: s.ho, s: 'l' }, { v: s.ten, s: 'l' }, { v: s.lop || '', s: 'c' }]); });
-      sheets.push({ name: 'DS_LOP', rows: ds, cols: [5, 8, 22, 10, 8] });
+      sheets.push({ name: 'DS_LOP', boxes: tableBoxes(0, ds.length - 1, 0, 4, 1), zebra: [1, ds.length - 1], rows: ds, cols: [5, 8, 22, 10, 8] });
     }
     return sheets;
   }

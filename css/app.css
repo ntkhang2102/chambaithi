@@ -148,14 +148,18 @@ label.chk input { margin-top: 3px; flex: none; width: 18px; height: 18px; accent
 .hscroll .chip { white-space: nowrap; }
 .xwrap { overflow: auto; max-height: 70vh; border: 1px solid var(--bd); border-radius: 8px; -webkit-overflow-scrolling: touch; }
 table.xt { border-collapse: separate; border-spacing: 0; table-layout: fixed; font: 12px/1.25 "Times New Roman", serif; }
-table.xt td { border-right: 1px solid #d1d5db; border-bottom: 1px solid #d1d5db; padding: 3px 3px; height: 22px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; }
+table.xt td { border-right: 1px solid #b4bcc8; border-bottom: 1px solid #b4bcc8; padding: 3px 3px; height: 22px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; }
 table.xt td.x-l, table.xt td.x-n, table.xt td.x-bold, table.xt td.x-it { text-align: left; }
-table.xt td.x-h { background: #e5e7eb; font-weight: 700; white-space: normal; }
-table.xt td.x-bad { background: #ffc7ce; color: #b00; font-weight: 700; }
-table.xt td.x-blank { background: #fff2cc; color: #b00; }
+table.xt td.xz { background: #f2f6fa; }
+table.xt td.x-h { background: #1f4e79; color: #fff; font-weight: 700; white-space: normal; }
+table.xt td.x-h2 { background: #d6e4f0; color: #1f4e79; font-weight: 700; white-space: normal; }
+table.xt td.x-bad { background: #ffc7ce; color: #9c0006; font-weight: 700; }
+table.xt td.x-warn { background: #ffeb9c; color: #9c5700; }
+table.xt td.x-blank { background: #fff2cc; color: #9c5700; }
+table.xt td.x-good { background: #c6efce; color: #006100; font-weight: 700; }
 table.xt td.x-sum, table.xt td.x-n2b, table.xt td.x-pct { background: #ddebf7; font-weight: 600; }
 table.xt td.x-bold { font-weight: 700; border: 0; }
-table.xt td.x-it { font-style: italic; border: 0; color: #6b7280; }
+table.xt td.x-it { font-style: italic; border: 0; color: #595959; }
 table.xt td.x-n { border-color: transparent; }
 table.xt td.xstick { position: sticky; left: 0; z-index: 2; box-shadow: 2px 0 3px -1px #0002; }
 table.xt tr.xhead td { position: sticky; top: 0; z-index: 3; }
