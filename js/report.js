@@ -224,7 +224,8 @@
   }
 
   // ---------- Excel thống kê ----------
-  function statsWorkbook(T, exam, classes) {
+  function statsWorkbook(T, exam, classes) { return XL.write(statsSheets(T, exam, classes)); }
+  function statsSheets(T, exam, classes) {
     classes = (classes || []).filter(Boolean);
     var cfg = cfgOf(T, exam), XLc = XL.colName;
     var students = [];
@@ -280,7 +281,7 @@
       var E = H.length - 1; // cột ĐIỂM
       merges.push('C3:D3');
       rows[3][0] = { v: 'THỐNG KÊ CÂU SAI', s: 'h' }; merges.push('A4:' + XLc(E - 1) + '6');
-      rows[3][E] = { v: 'Số HS sai', s: 'h' }; rows[4][E] = { v: '% sai', s: 'h' }; rows[5][E] = { v: 'Đáp án gốc', s: 'h' };
+      rows[3][E] = { v: 'Số HS sai', s: 'h' }; rows[4][E] = { v: '% sai', s: 'h' }; rows[5][E] = { v: 'ĐA gốc', s: 'h' };
       cfg.forEach(function (c, si) { rows[2][E + 1 + si] = { v: nParts > 1 ? 'PHẦN ' + (si + 1) : 'SỐ CÂU ĐÚNG', s: 'h' }; for (var r = 3; r <= 5; r++) rows[r][E + 1 + si] = { v: '', s: 'h' }; });
       heights[2] = 30;
       var done = lines.filter(function (x) { return !x.absent && !x.g.noKey; }), n = done.length;
@@ -332,7 +333,7 @@
       var last = r0 + lines.length, cnt = scores.length;
       var avg = cnt ? r2(scores.reduce(function (s, v) { return s + v; }, 0) / cnt) : 0;
       var mx = cnt ? Math.max.apply(null, scores) : 0, mn = cnt ? Math.min.apply(null, scores) : 0;
-      var sr = []; sr[E - 1] = { v: 'Trung bình', s: 'sum' }; sr[E] = { v: avg, s: 'n2b' };
+      var sr = []; sr[E - 1] = { v: 'TB', s: 'sum' }; sr[E] = { v: avg, s: 'n2b' };
       cfg.forEach(function (c, si) { sr[E + 1 + si] = { v: cnt ? r2(sums[si] / cnt) : 0, s: 'n2b' }; });
       rows[last] = sr;
       rows[last + 1] = [{ v: 'ĐIỂM TRUNG BÌNH: ' + avg, s: 'bold' }, null, null, null, { v: 'MAX: ' + mx, s: 'bold' }, null, null, { v: 'MIN: ' + mn, s: 'bold' }, null, null, { v: 'Số bài: ' + cnt + (lines.length > cnt ? ' / ' + lines.length : ''), s: 'bold' }];
@@ -349,7 +350,7 @@
       var widths = [5, 8, 20, 9].concat(withClass ? [7] : []).concat([6, 7]);
       cfg.forEach(function () { widths.push(7.5); });
       cols.forEach(function (c) { widths.push(c.kind === 'short' ? 6.5 : c.kind === 'tfq' ? 5.5 : 3.6); });
-      return { name: name, rows: rows, merges: merges, cols: widths, freeze: { r: 6, c: E + 1 }, landscape: true, heights: heights };
+      return { name: name, kind: 'class', rows: rows, merges: merges, cols: widths, freeze: { r: 6, c: E + 1 }, landscape: true, heights: heights };
     }
 
     var sheets = [];
@@ -408,7 +409,7 @@
         rk.push(row);
       });
       rk.push([]); rk.push([{ v: 'Tỉ lệ sai càng thấp càng tốt; hạng 1 là lớp làm tốt nhất ở cột đó. Các câu đã quy về đề gốc.', s: 'it' }]);
-      sheets.push({ name: 'XẾP HẠNG LỚP', rows: rk, cols: [5, 8, 8, 8].concat(metrics.map(function () { return [11, 6]; }).reduce(function (a, b) { return a.concat(b); }, [])), freeze: { r: 3, c: 2 }, landscape: true, heights: [null, null, 32] });
+      sheets.push({ name: 'XẾP HẠNG LỚP', kind: 'rank', rows: rk, cols: [5, 8, 8, 8].concat(metrics.map(function () { return [11, 6]; }).reduce(function (a, b) { return a.concat(b); }, [])), freeze: { r: 3, c: 2 }, landscape: true, heights: [null, null, 32] });
     }
 
     // ---- Thống kê câu sai theo đề gốc ----
@@ -429,7 +430,7 @@
         { v: col.kind === 'mcq' ? cnts.A : '', s: 'c' }, { v: col.kind === 'mcq' ? cnts.B : '', s: 'c' }, { v: col.kind === 'mcq' ? cnts.C : '', s: 'c' }, { v: col.kind === 'mcq' ? cnts.D : '', s: 'c' },
         { v: top ? top + ' (' + wv[top] + ')' : '', s: 'c' }]);
     });
-    sheets.push({ name: 'THỐNG KÊ CÂU SAI', rows: srows, cols: [10, 13, 11, 8, 10, 8, 8, 8, 8, 14], freeze: { r: 4, c: 1 } });
+    sheets.push({ name: 'THỐNG KÊ CÂU SAI', kind: 'wrong', rows: srows, cols: [10, 13, 11, 8, 10, 8, 8, 8, 8, 14], freeze: { r: 4, c: 1 } });
 
     // ---- Bảng thứ tự câu theo mã đề (giống sheet MADE) ----
     var codes = Object.keys(exam.keys || {}).sort();
@@ -448,7 +449,7 @@
         });
         mrows.push(row);
       });
-      sheets.push({ name: 'MÃ ĐỀ', rows: mrows, cols: [18].concat(cols.map(function () { return 4.5; })) });
+      sheets.push({ name: 'MÃ ĐỀ', kind: 'map', rows: mrows, cols: [18].concat(cols.map(function () { return 4.5; })) });
     }
 
     // ---- DATA + danh sách lớp ----
@@ -459,10 +460,10 @@
       students.forEach(function (s, i) { ds.push([{ v: i + 1, s: 'c' }, { v: +sbdKey(s.sbd) || s.sbd, s: 'c' }, { v: s.ho, s: 'l' }, { v: s.ten, s: 'l' }, { v: s.lop || '', s: 'c' }]); });
       sheets.push({ name: 'DS_LOP', rows: ds, cols: [5, 8, 22, 10, 8] });
     }
-    return XL.write(sheets);
+    return sheets;
   }
 
-  var api = { baseView: baseView, parseMap: parseMap, mapToText: mapToText, keyFromBase: keyFromBase, grade: grade, cfgOf: cfgOf, maxScore: maxScore, zipgradeRows: zipgradeRows, toCSV: toCSV, statsWorkbook: statsWorkbook, splitName: splitName, sbdKey: sbdKey, findStudent: findStudent, shortEq: shortEq, numOf: numOf, tfLetter: tfLetter };
+  var api = { statsSheets: statsSheets, baseView: baseView, parseMap: parseMap, mapToText: mapToText, keyFromBase: keyFromBase, grade: grade, cfgOf: cfgOf, maxScore: maxScore, zipgradeRows: zipgradeRows, toCSV: toCSV, statsWorkbook: statsWorkbook, splitName: splitName, sbdKey: sbdKey, findStudent: findStudent, shortEq: shortEq, numOf: numOf, tfLetter: tfLetter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Report = api;
 })(this);

@@ -16,6 +16,12 @@
 - **Nhiều mã đề, quy về đề gốc:** mỗi mã đề có đáp án riêng. Nhập thứ tự câu so với đề gốc (dán được nguyên hàng từ sheet MADE), app có thể **tự sinh đáp án các mã đề từ đề gốc** và cảnh báo khi thứ tự câu không khớp đáp án.
 - **Nhiều lớp trong một bài kiểm tra** (ví dụ cả khối 12). Danh sách lớp nhập từ Excel (cột STT, SBD, HỌ, TÊN giống sheet DS_LOP) hoặc dán trực tiếp.
 
+## Xem kết quả ngay trên điện thoại
+
+- Tab **Thống kê** có các mục *Tổng quan*, *Bảng điểm* (giống sheet E6), *Cả khối*, *Xếp hạng lớp* và *Câu sai*, xem trực tiếp trong app. Bảng vuốt ngang được, cột tên luôn hiện.
+- Nút **Lưu ảnh / Chia sẻ** xuất bảng thành ảnh PNG để gửi Zalo/Messenger.
+- Mỗi bài chấm bằng camera được lưu kèm **ảnh phiếu đã đánh dấu** (xanh lá: đúng, đỏ: sai, xanh dương: đáp án đúng). Bấm vào học sinh ở tab *Kết quả* để xem lại.
+
 ## Kết quả xuất ra
 
 1. **CSV kết quả**, đúng định dạng file `quiz-…-full.csv` của ZipGrade, chấm theo từng mã đề. Các file Excel thống kê đang dùng (dán vào sheet DATA) vẫn chạy được.

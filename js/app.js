@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.0.0';
+  var VERSION = '1.1.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -112,6 +112,161 @@
     $('#btnBack').hidden = !back;
     $('#btnBack').onclick = function () { location.hash = back; };
     $('#topActions').innerHTML = actions || '';
+  }
+
+  // ---------- Lưu ảnh phiếu đã chấm (IndexedDB) ----------
+  var IDB = (function () {
+    var dbp;
+    function db() {
+      if (!window.indexedDB) return Promise.reject(new Error('no idb'));
+      return dbp || (dbp = new Promise(function (res, rej) {
+        var r = indexedDB.open('chambaithi-img', 1);
+        r.onupgradeneeded = function () { r.result.createObjectStore('img'); };
+        r.onsuccess = function () { res(r.result); }; r.onerror = function () { rej(r.error); };
+      }));
+    }
+    function tx(mode, fn) {
+      return db().then(function (d) {
+        return new Promise(function (res, rej) {
+          var t = d.transaction('img', mode), q = fn(t.objectStore('img'));
+          t.oncomplete = function () { res(q && q.result); }; t.onerror = function () { rej(t.error); };
+        });
+      });
+    }
+    return {
+      put: function (k, v) { return tx('readwrite', function (st) { return st.put(v, k); }).catch(function () { }); },
+      get: function (k) { return tx('readonly', function (st) { return st.get(k); }).catch(function () { return null; }); },
+      del: function (k) { return tx('readwrite', function (st) { return st.delete(k); }).catch(function () { }); },
+      clear: function () { return tx('readwrite', function (st) { return st.clear(); }).catch(function () { }); }
+    };
+  })();
+  // Vẽ ảnh phiếu kèm vòng đánh dấu đúng/sai theo đáp án hiện tại
+  function drawMarks(src, marks, key) {
+    var out = document.createElement('canvas'), W = src.width, H = src.height, k = Math.min(1, 900 / Math.max(W, H));
+    out.width = Math.round(W * k); out.height = Math.round(H * k);
+    var c = out.getContext('2d'); c.drawImage(src, 0, 0, out.width, out.height);
+    (marks || []).forEach(function (m) {
+      var b = m.b, color = null, kv = null;
+      if (key) {
+        if (b.t === 'mcq') kv = (key[b.s] || [])[b.q];
+        else if (b.t === 'tf') kv = ((key[b.s] || [])[b.q] || [])[b.sub];
+      }
+      var mine = b.t === 'mcq' ? b.o : b.v;
+      if (m.on) color = (b.t === 'sbd' || b.t === 'made') ? '#7c3aed' : (kv ? (kv === mine ? '#16a34a' : '#dc2626') : (b.t === 'short' ? '#ea580c' : '#f59e0b'));
+      else if (kv && kv === mine) color = '#2563eb';
+      if (!color) return;
+      c.lineWidth = m.on ? 3 : 2; c.strokeStyle = color;
+      c.beginPath(); c.arc(m.x * k, m.y * k, Math.max(3, m.r * k * 1.15), 0, Math.PI * 2); c.stroke();
+    });
+    return out;
+  }
+  function saveScanImage(id, cv, marks) {
+    var k = Math.min(1, 1100 / Math.max(cv.width, cv.height)), t = document.createElement('canvas');
+    t.width = Math.round(cv.width * k); t.height = Math.round(cv.height * k);
+    t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height);
+    var mk = (marks || []).map(function (m) { return { x: m.x * k, y: m.y * k, r: m.r * k, on: m.on, b: m.b }; });
+    t.toBlob(function (blob) { if (blob) IDB.put(id, { img: blob, marks: mk }); }, 'image/jpeg', 0.75);
+  }
+  function loadScanImage(id, key) {
+    return IDB.get(id).then(function (rec) {
+      if (!rec || !rec.img) return null;
+      return new Promise(function (res) {
+        var im = new Image();
+        im.onload = function () { var cv = drawMarks(im, rec.marks, key); URL.revokeObjectURL(im.src); res(cv); };
+        im.onerror = function () { res(null); };
+        im.src = URL.createObjectURL(rec.img);
+      });
+    });
+  }
+
+  // ---------- Hiển thị bảng thống kê trong app + lưu ảnh ----------
+  var XFILL = { h: '#d9d9d9', bad: '#ffc7ce', blank: '#fff2cc', sum: '#ddebf7', pct: '#ddebf7', n2b: '#ddebf7', good: '#e2efda' };
+  function cellText(v, st) {
+    if (v == null) return '';
+    if (st === 'pct' && typeof v === 'number') return Math.round(v * 100) + '%';
+    if ((st === 'n2' || st === 'n2b') && typeof v === 'number') return fmt(v);
+    return String(v);
+  }
+  function sheetLayout(sh) {
+    var rows = sh.rows.slice(), skip = {}, span = {};
+    var startRow = sh.kind === 'class' ? 2 : 1; // bỏ dòng tiêu đề (và dòng số thứ tự ZipGrade)
+    (sh.merges || []).forEach(function (m) {
+      var p = m.split(':'), a = refRC(p[0]), b = refRC(p[1]);
+      if (a.r === 0) return;
+      span[a.r + ',' + a.c] = { rs: b.r - a.r + 1, cs: b.c - a.c + 1 };
+      for (var r = a.r; r <= b.r; r++) for (var c = a.c; c <= b.c; c++) if (r !== a.r || c !== a.c) skip[r + ',' + c] = 1;
+    });
+    var nc = 0; rows.forEach(function (r) { if (r) nc = Math.max(nc, r.length); });
+    var widths = []; for (var i = 0; i < nc; i++) widths.push(Math.round(((sh.cols && sh.cols[i]) || 8) * 7 + 8));
+    return { rows: rows, skip: skip, span: span, nc: nc, widths: widths, start: startRow, title: sh.rows[0] && sh.rows[0][0] ? sh.rows[0][0].v : sh.name };
+  }
+  function refRC(ref) { var m = /^([A-Z]+)(\d+)$/.exec(ref), c = 0; for (var i = 0; i < m[1].length; i++) c = c * 26 + m[1].charCodeAt(i) - 64; return { r: +m[2] - 1, c: c - 1 }; }
+  function sheetHtml(sh) {
+    var L = sheetLayout(sh), h = ['<div class="xwrap"><table class="xt"><colgroup>'];
+    L.widths.forEach(function (w) { h.push('<col style="width:' + w + 'px">'); });
+    h.push('</colgroup>');
+    var stickyCol = sh.kind === 'class' ? 3 : (sh.kind === 'rank' || sh.kind === 'wrong' ? 1 : (sh.kind === 'map' ? 0 : -1));
+    var headRow = sh.kind === 'wrong' ? 3 : 2;
+    for (var r = L.start; r < L.rows.length; r++) {
+      var row = L.rows[r] || [], cls = r === headRow ? ' class="xhead"' : '';
+      h.push('<tr' + cls + '>');
+      for (var c = 0; c < L.nc; c++) {
+        if (L.skip[r + ',' + c]) continue;
+        var cell = row[c], v = cell, st = '';
+        if (cell && typeof cell === 'object') { v = cell.v; st = cell.s || ''; }
+        var sp = L.span[r + ',' + c], attrs = sp ? (sp.rs > 1 ? ' rowspan="' + sp.rs + '"' : '') + (sp.cs > 1 ? ' colspan="' + sp.cs + '"' : '') : '';
+        var k = ['x-' + (st || 'n')];
+        if (c === stickyCol) k.push('xstick');
+        h.push('<td class="' + k.join(' ') + '"' + attrs + '>' + esc(cellText(v, st)).replace(/\n/g, '<br>') + '</td>');
+      }
+      h.push('</tr>');
+    }
+    h.push('</table></div>');
+    return h.join('');
+  }
+  function sheetPng(sh, cb) {
+    var L = sheetLayout(sh), S = 2, rh = 22, pad = 10, titleH = 34;
+    var heights = [];
+    for (var r = L.start; r < L.rows.length; r++) heights.push((sh.heights && sh.heights[r]) ? 34 : rh);
+    var W = L.widths.reduce(function (a, b) { return a + b; }, 0) + pad * 2, H = heights.reduce(function (a, b) { return a + b; }, 0) + titleH + pad * 2;
+    var cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S;
+    var c = cv.getContext('2d'); c.scale(S, S);
+    c.fillStyle = '#fff'; c.fillRect(0, 0, W, H);
+    c.fillStyle = '#000'; c.font = 'bold 16px "Times New Roman", serif'; c.textBaseline = 'middle'; c.fillText(L.title, pad, pad + 12);
+    var xs = [pad]; L.widths.forEach(function (w, i) { xs.push(xs[i] + w); });
+    var ys = [pad + titleH]; heights.forEach(function (h, i) { ys.push(ys[i] + h); });
+    for (var r = L.start; r < L.rows.length; r++) {
+      var row = L.rows[r] || [], ri = r - L.start;
+      for (var col = 0; col < L.nc; col++) {
+        if (L.skip[r + ',' + col]) continue;
+        var cell = row[col], v = cell, st = '';
+        if (cell && typeof cell === 'object') { v = cell.v; st = cell.s || ''; }
+        if (cell == null) continue;
+        var sp = L.span[r + ',' + col] || { rs: 1, cs: 1 };
+        var x = xs[col], y = ys[ri], w = xs[Math.min(L.nc, col + sp.cs)] - x, hh = ys[Math.min(heights.length, ri + sp.rs)] - y;
+        var bordered = ['h', 'c', 'l', 'n2', 'n2b', 'bad', 'blank', 'sum', 'pct', 'good'].indexOf(st) >= 0;
+        if (XFILL[st]) { c.fillStyle = XFILL[st]; c.fillRect(x, y, w, hh); }
+        if (bordered) { c.strokeStyle = '#9ca3af'; c.lineWidth = 0.6; c.strokeRect(x + 0.3, y + 0.3, w, hh); }
+        var t = cellText(v, st); if (!t) continue;
+        c.fillStyle = st === 'bad' || st === 'blank' ? '#c00000' : '#111';
+        c.font = (st === 'h' || st === 'bold' || st === 'sum' || st === 'n2b' || st === 'bad' ? 'bold ' : '') + (st === 'it' ? 'italic ' : '') + '12px "Times New Roman", serif';
+        c.save(); if (bordered) { c.beginPath(); c.rect(x, y, w, hh); c.clip(); }
+        var lines = t.split('\n'), center = st !== 'l' && st !== 'bold' && st !== 'it' && st !== '';
+        lines.forEach(function (ln, li) {
+          var ty = y + hh / 2 + (li - (lines.length - 1) / 2) * 13;
+          if (center) { c.textAlign = 'center'; c.fillText(ln, x + w / 2, ty); } else { c.textAlign = 'left'; c.fillText(ln, x + 3, ty); }
+        });
+        c.restore();
+      }
+    }
+    cv.toBlob(function (b) { cb(b); }, 'image/png');
+  }
+  function shareOrDownload(blob, name, title) {
+    try {
+      var f = new File([blob], name, { type: blob.type });
+      if (navigator.canShare && navigator.canShare({ files: [f] })) { navigator.share({ files: [f], title: title || name }).catch(function () { }); return; }
+    } catch (e) { }
+    download(blob, name);
   }
 
   // ---------- Đáp án: chuyển đổi chữ <-> mảng ----------
@@ -271,6 +426,7 @@
     if (!isNew) $('#fDel').onclick = function () {
       confirmBox('Xoá bài “' + esc(ex.name) + '” và toàn bộ ' + ex.results.length + ' bài đã chấm? Không khôi phục được.', 'Xoá', true).then(function (ok) {
         if (!ok) return;
+        ex.results.forEach(function (r) { IDB.del(r.id); });
         D.exams = D.exams.filter(function (e) { return e !== ex; }); save(); location.hash = '#/';
       });
     };
@@ -479,9 +635,15 @@
         else ctl = '<input data-k="' + it.s + ',' + it.q + '" value="' + esc(it.stu || '') + '">';
         html += '<tr class="' + (it.has ? (it.ok ? 'right' : 'wrong') : '') + '"><td>' + lab + '</td><td class="a">' + ctl + '</td><td class="a">' + esc(showAns(it.type, it.key)) + '</td><td>' + (it.has ? (it.ok ? '<span class="ok">✔</span>' : '<span class="bad">✘</span>') : '') + '</td></tr>';
       });
-      html += '</tbody></table></div><div class="row" style="margin-top:12px"><button class="btn pri grow" id="eSave">Lưu</button><button class="btn" data-close>Đóng</button>' + (isNew ? '' : '<button class="btn danger" id="eDel">Xoá bài</button>') + '</div>';
+      html += '</tbody></table></div>' + (isNew ? '' : '<div id="eImg" style="margin-top:10px"></div>') + '<div class="row" style="margin-top:12px"><button class="btn pri grow" id="eSave">Lưu</button><button class="btn" data-close>Đóng</button>' + (isNew ? '' : '<button class="btn danger" id="eDel">Xoá bài</button>') + '</div>';
       box.innerHTML = html;
       $$('[data-close]', box).forEach(function (b) { b.onclick = function () { $('#modal').hidden = true; }; });
+      if ($('#eImg', box)) loadScanImage(r.id, g.noKey ? null : ex.keys[g.code]).then(function (cv) {
+        var holder = $('#eImg', box); if (!holder) return;
+        if (!cv) { holder.innerHTML = '<div class="small mut">Không có ảnh phiếu (bài nhập tay hoặc chấm trên máy khác).</div>'; return; }
+        cv.style.width = '100%'; cv.style.borderRadius = '8px'; cv.style.border = '1px solid #e5e7eb';
+        holder.innerHTML = '<div class="small mut" style="margin-bottom:4px">Ảnh phiếu đã chấm · Xanh lá: đúng · Đỏ: sai · Xanh dương: đáp án đúng</div>'; holder.appendChild(cv);
+      });
       $$('[data-k]', box).forEach(function (el) {
         el.onchange = function () {
           var k = el.dataset.k.split(',').map(Number), v = el.value.trim() || null;
@@ -496,7 +658,7 @@
         tmp.name = $('#eName', box).disabled ? '' : $('#eName', box).value.trim();
         var dup = (ex.results || []).filter(function (x) { return x.id !== tmp.id && tmp.sbd && Report.sbdKey(x.sbd) === Report.sbdKey(tmp.sbd); })[0];
         var commit = function () {
-          if (dup) ex.results = ex.results.filter(function (x) { return x !== dup; });
+          if (dup) { ex.results = ex.results.filter(function (x) { return x !== dup; }); IDB.del(dup.id); }
           var i = ex.results.indexOf(r);
           if (i >= 0) ex.results[i] = tmp; else ex.results.push(tmp);
           save(); $('#modal').hidden = true; toast('Đã lưu'); done && done();
@@ -506,7 +668,7 @@
       };
       if (!isNew) $('#eDel', box).onclick = function () {
         confirmBox('Xoá bài của SBD ' + esc(r.sbd) + '?', 'Xoá', true).then(function (ok) {
-          if (!ok) return; ex.results = ex.results.filter(function (x) { return x !== r; }); save(); done && done();
+          if (!ok) return; ex.results = ex.results.filter(function (x) { return x !== r; }); IDB.del(r.id); save(); done && done();
         });
       };
     }
@@ -518,30 +680,46 @@
     var graded = (ex.results || []).map(function (r) { return Report.grade(T, ex, r); }).filter(function (g) { return !g.noKey; }).map(function (g) { return Report.baseView(T, ex, g); });
     var cfg = Report.cfgOf(T, ex), max = Report.maxScore(cfg);
     if (!graded.length) { body.innerHTML = '<div class="empty">Chưa có bài chấm (hoặc chưa có đáp án).</div>'; return; }
-    var sc = graded.map(function (g) { return g.score; });
-    var avg = sc.reduce(function (a, b) { return a + b; }, 0) / sc.length;
-    var bins = [[0, 3.5, '< 3,5'], [3.5, 5, '3,5–5'], [5, 6.5, '5–6,5'], [6.5, 8, '6,5–8'], [8, 10.01, '≥ 8']];
-    var counts = bins.map(function (b) { return sc.filter(function (s) { var t = s * 10 / max; return t >= b[0] && t < b[1]; }).length; });
-    var cmax = Math.max.apply(null, counts) || 1;
-    // tỉ lệ sai từng ý
-    var stat = {};
-    graded.forEach(function (g) {
-      g.items.forEach(function (it) {
-        if (it.type === 'tfq' || !it.has) return;
-        var k = it.s + '|' + it.q + '|' + (it.sub == null ? '' : it.sub);
-        var o = stat[k] = stat[k] || { it: it, n: 0, w: 0 };
-        o.n++; if (!it.ok) o.w++;
+    var sheets = Report.statsSheets(T, examForReport(ex), classesOf(ex)).filter(function (x) { return x.kind && x.kind !== 'map'; });
+    var views = [{ id: 'sum', label: 'Tổng quan' }].concat(sheets.map(function (sh, i) {
+      return { id: 's' + i, label: sh.kind === 'class' ? (sh.name === 'CHUNG' ? 'Cả khối' : 'Bảng điểm ' + (sh.name === 'THỐNG KÊ' ? '' : sh.name)) : sh.kind === 'rank' ? 'Xếp hạng lớp' : 'Câu sai', sh: sh };
+    }));
+    var cur = views.filter(function (v) { return v.id === tabStats.view; })[0] || views[0];
+    var html = '<div class="chips hscroll" style="margin-bottom:10px">' + views.map(function (v) { return '<button class="chip' + (v === cur ? ' on' : '') + '" data-v="' + v.id + '">' + esc(v.label) + '</button>'; }).join('') + '</div>';
+    if (cur.id !== 'sum') {
+      body.innerHTML = html + '<div class="card" style="padding:8px"><div class="row" style="margin-bottom:6px"><b class="grow small">' + esc(sheetLayout(cur.sh).title) + '</b><button class="btn sm pri" id="shImg">&#128247; Lưu ảnh / Chia sẻ</button></div>' + sheetHtml(cur.sh) +
+        '<div class="small mut" style="margin-top:6px">Vuốt ngang để xem hết các câu. Ô đỏ: câu sai (ghi đáp án học sinh tô) · ô vàng: bỏ trống · 1/C: đúng.</div></div>' +
+        '<div class="grid2"><button class="btn block" id="xls2">&#128202; Tải Excel</button><button class="btn block" id="csv2">&#128190; Tải CSV</button></div>';
+      $('#shImg').onclick = function () {
+        var b = this; b.disabled = true; b.textContent = 'Đang tạo ảnh…';
+        setTimeout(function () { sheetPng(cur.sh, function (blob) { b.disabled = false; b.innerHTML = '&#128247; Lưu ảnh / Chia sẻ'; shareOrDownload(blob, safeName(ex.name + '_' + cur.label) + '.png', ex.name); }); }, 30);
+      };
+    } else {
+      var sc = graded.map(function (g) { return g.score; });
+      var avg = sc.reduce(function (a, b) { return a + b; }, 0) / sc.length;
+      var bins = [[0, 3.5, '< 3,5'], [3.5, 5, '3,5–5'], [5, 6.5, '5–6,5'], [6.5, 8, '6,5–8'], [8, 10.01, '≥ 8']];
+      var counts = bins.map(function (b) { return sc.filter(function (s) { var t = s * 10 / max; return t >= b[0] && t < b[1]; }).length; });
+      var cmax = Math.max.apply(null, counts) || 1;
+      var stat = {};
+      graded.forEach(function (g) {
+        g.items.forEach(function (it) {
+          if (it.type === 'tfq' || !it.has) return;
+          var k = it.s + '|' + it.q + '|' + (it.sub == null ? '' : it.sub);
+          var o = stat[k] = stat[k] || { it: it, n: 0, w: 0 };
+          o.n++; if (!it.ok) o.w++;
+        });
       });
-    });
-    var arr = Object.keys(stat).map(function (k) { return stat[k]; }).sort(function (a, b) { return b.w / b.n - a.w / a.n; });
-    var lab = function (it) { return (T.sections.length > 1 ? ['I', 'II', 'III'][it.s] + '.' : 'Câu ') + (it.type === 'short' ? 'TL' : '') + (it.q + 1) + (it.sub != null ? 'abcd'[it.sub] : ''); };
-    body.innerHTML = '<div class="card"><div class="stat"><div><b>' + sc.length + '</b>bài</div><div><b>' + fmt(avg) + '</b>trung bình</div><div><b>' + fmt(Math.max.apply(null, sc)) + '</b>cao nhất</div><div><b>' + fmt(Math.min.apply(null, sc)) + '</b>thấp nhất</div></div>' +
-      '<h3>Phân bố điểm' + (max !== 10 ? ' (quy về thang 10)' : '') + '</h3>' + bins.map(function (b, i) { return '<div class="row small" style="margin:4px 0"><span style="width:60px">' + b[2] + '</span><div class="bar grow"><i style="width:' + (counts[i] * 100 / cmax) + '%"></i></div><span style="width:70px" class="right">' + counts[i] + ' (' + Math.round(counts[i] * 100 / sc.length) + '%)</span></div>'; }).join('') +
-      '</div><div class="card"><h2>Câu sai nhiều nhất' + (Object.keys(ex.keys || {}).length > 1 ? ' <span class="small mut">(theo đề gốc ' + esc(ex.baseCode || '') + ')</span>' : '') + '</h2>' + arr.slice(0, 40).map(function (o) {
-        var p = Math.round(o.w * 100 / o.n);
-        return '<div class="row small" style="margin:4px 0"><span style="width:60px">' + lab(o.it) + '</span><div class="bar red grow"><i style="width:' + p + '%"></i></div><span style="width:80px" class="right">' + o.w + '/' + o.n + ' (' + p + '%)</span></div>';
-      }).join('') + '</div>' +
-      '<div class="grid2"><button class="btn pri block" id="xls2">&#128202; Tải Excel thống kê</button><button class="btn block" id="csv2">&#128190; Tải CSV (ZipGrade)</button></div>';
+      var arr = Object.keys(stat).map(function (k) { return stat[k]; }).sort(function (a, b) { return b.w / b.n - a.w / a.n; });
+      var lab = function (it) { return (T.sections.length > 1 ? ['I', 'II', 'III'][it.s] + '.' : 'Câu ') + (it.type === 'short' ? 'TL' : '') + (it.q + 1) + (it.sub != null ? 'abcd'[it.sub] : ''); };
+      body.innerHTML = html + '<div class="card"><div class="stat"><div><b>' + sc.length + '</b>bài</div><div><b>' + fmt(avg) + '</b>trung bình</div><div><b>' + fmt(Math.max.apply(null, sc)) + '</b>cao nhất</div><div><b>' + fmt(Math.min.apply(null, sc)) + '</b>thấp nhất</div></div>' +
+        '<h3>Phân bố điểm' + (max !== 10 ? ' (quy về thang 10)' : '') + '</h3>' + bins.map(function (b, i) { return '<div class="row small" style="margin:4px 0"><span style="width:60px">' + b[2] + '</span><div class="bar grow"><i style="width:' + (counts[i] * 100 / cmax) + '%"></i></div><span style="width:70px" class="right">' + counts[i] + ' (' + Math.round(counts[i] * 100 / sc.length) + '%)</span></div>'; }).join('') +
+        '</div><div class="card"><h2>Câu sai nhiều nhất' + (Object.keys(ex.keys || {}).length > 1 ? ' <span class="small mut">(theo đề gốc ' + esc(ex.baseCode || '') + ')</span>' : '') + '</h2>' + arr.slice(0, 40).map(function (o) {
+          var p = Math.round(o.w * 100 / o.n);
+          return '<div class="row small" style="margin:4px 0"><span style="width:60px">' + lab(o.it) + '</span><div class="bar red grow"><i style="width:' + p + '%"></i></div><span style="width:80px" class="right">' + o.w + '/' + o.n + ' (' + p + '%)</span></div>';
+        }).join('') + '</div>' +
+        '<div class="grid2"><button class="btn pri block" id="xls2">&#128202; Tải Excel thống kê</button><button class="btn block" id="csv2">&#128190; Tải CSV (ZipGrade)</button></div>';
+    }
+    $$('[data-v]', body).forEach(function (b) { b.onclick = function () { tabStats.view = b.dataset.v; tabStats(ex, T, body); }; });
     $('#xls2').onclick = function () { exportXlsx(ex, T); };
     $('#csv2').onclick = function () { exportCsv(ex, T); };
   }
@@ -761,7 +939,7 @@
     };
     $('#sClr').onclick = function () {
       confirmBox('Xoá toàn bộ bài thi, lớp và mẫu phiếu trên máy này? Không khôi phục được (trừ khi đã sao lưu).', 'Xoá hết', true).then(function (ok) {
-        if (!ok) return; D = normalize(null); save(); location.hash = '#/';
+        if (!ok) return; D = normalize(null); save(); IDB.clear(); location.hash = '#/';
       });
     };
   }
@@ -920,26 +1098,7 @@
       loadFile(f).then(function (cv) { processCanvas(cv, false); }).catch(function (e) { toast(e.message); nextFile(); });
     }
 
-    function drawMarks(cv, r, g) {
-      var out = document.createElement('canvas'), k = Math.min(1, 900 / Math.max(cv.width, cv.height));
-      out.width = Math.round(cv.width * k); out.height = Math.round(cv.height * k);
-      var c = out.getContext('2d'); c.drawImage(cv, 0, 0, out.width, out.height);
-      var key = g && !g.noKey ? (S.ex.keys[g.code] || null) : null;
-      r.marks.forEach(function (m) {
-        var b = m.b, color = null, kv = null;
-        if (key) {
-          if (b.t === 'mcq') kv = (key[b.s] || [])[b.q];
-          else if (b.t === 'tf') kv = ((key[b.s] || [])[b.q] || [])[b.sub];
-        }
-        var mine = b.t === 'mcq' ? b.o : b.v;
-        if (m.on) color = (b.t === 'sbd' || b.t === 'made') ? '#7c3aed' : (kv ? (kv === mine ? '#16a34a' : '#dc2626') : '#f59e0b');
-        else if (kv && kv === mine) color = '#2563eb';
-        if (!color) return;
-        c.lineWidth = m.on ? 3 : 2; c.strokeStyle = color;
-        c.beginPath(); c.arc(m.x * k, m.y * k, Math.max(3, m.r * k * 1.15), 0, Math.PI * 2); c.stroke();
-      });
-      return out;
-    }
+    function keyOf(g) { return g && !g.noKey ? (S.ex.keys[g.code] || null) : null; }
 
     function showResult(r, cv, fromCam) {
       var ex = S.ex, T = S.T, box = $('#scanResult');
@@ -968,15 +1127,16 @@
       function paint() {
         var b = body();
         box.innerHTML = b.html; box.hidden = false;
-        $('#rsImg').appendChild(drawMarks(cv, r, b.g));
+        $('#rsImg').appendChild(drawMarks(cv, r.marks, keyOf(b.g)));
         $('#rsSbd').onchange = function () { res.sbd = this.value.trim(); paint(); };
         $('#rsMade').onchange = function () { res.made = this.value.trim().toUpperCase(); paint(); };
         $('#rsSave').onclick = function () { commit(b.dup); };
         $('#rsSkip').onclick = function () { done(); };
       }
       function commit(dup) {
-        if (dup) ex.results = ex.results.filter(function (x) { return x !== dup; });
+        if (dup) { ex.results = ex.results.filter(function (x) { return x !== dup; }); IDB.del(dup.id); }
         ex.results = ex.results || []; ex.results.push(res); S.saved++; save();
+        saveScanImage(res.id, cv, r.marks);
         toast('Đã lưu SBD ' + (res.sbd || '?')); done(true);
       }
       function done(saved) {
@@ -1001,7 +1161,7 @@
         T.sections.map(function (s, i) { return cfg[i].n ? '<div class="small" style="margin-top:6px"><b>' + (T.sections.length > 1 ? 'Phần ' + (i + 1) + ': ' : '') + '</b><code>' + esc(keyToText(T, i, (r.ans[i] || []).slice(0, cfg[i].n))) + '</code></div>' : ''; }).join('') +
         '<div class="row" style="margin:10px 0"><button class="btn pri big grow" id="kcSave">Lưu đáp án</button><button class="btn big" id="kcSkip">Quét lại</button></div><div id="kcImg"></div>';
       box.innerHTML = html; box.hidden = false;
-      $('#kcImg').appendChild(drawMarks(cv, r, null));
+      $('#kcImg').appendChild(drawMarks(cv, r.marks, null));
       $('#kcSave').onclick = function () {
         var c = $('#kcCode').value.trim().toUpperCase() || '0';
         ex.keys[c] = r.ans.map(function (a, i) {

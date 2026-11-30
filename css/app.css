@@ -125,3 +125,20 @@ table.tb tr.click:active { background: #f0fdfa; }
 }
 label.chk { display: flex; gap: 8px; align-items: flex-start; cursor: pointer; }
 label.chk input { margin-top: 3px; flex: none; width: 18px; height: 18px; accent-color: var(--pri); }
+/* Bảng thống kê trong app */
+.hscroll { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 2px; }
+.hscroll .chip { white-space: nowrap; }
+.xwrap { overflow: auto; max-height: 70vh; border: 1px solid var(--bd); border-radius: 8px; -webkit-overflow-scrolling: touch; }
+table.xt { border-collapse: separate; border-spacing: 0; table-layout: fixed; font: 12px/1.25 "Times New Roman", serif; }
+table.xt td { border-right: 1px solid #d1d5db; border-bottom: 1px solid #d1d5db; padding: 3px 3px; height: 22px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; }
+table.xt td.x-l, table.xt td.x-n, table.xt td.x-bold, table.xt td.x-it { text-align: left; }
+table.xt td.x-h { background: #e5e7eb; font-weight: 700; white-space: normal; }
+table.xt td.x-bad { background: #ffc7ce; color: #b00; font-weight: 700; }
+table.xt td.x-blank { background: #fff2cc; color: #b00; }
+table.xt td.x-sum, table.xt td.x-n2b, table.xt td.x-pct { background: #ddebf7; font-weight: 600; }
+table.xt td.x-bold { font-weight: 700; border: 0; }
+table.xt td.x-it { font-style: italic; border: 0; color: #6b7280; }
+table.xt td.x-n { border-color: transparent; }
+table.xt td.xstick { position: sticky; left: 0; z-index: 2; box-shadow: 2px 0 3px -1px #0002; }
+table.xt tr.xhead td { position: sticky; top: 0; z-index: 3; }
+table.xt tr.xhead td.xstick { z-index: 4; }
