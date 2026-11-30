@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.11.0';
+  var VERSION = '1.11.1';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -1424,7 +1424,7 @@
 
     function open(ex, mode, code, files) {
       S.ex = ex; S.T = tplById(ex.tplId); S.mode = mode; S.code = code; S.saved = 0; S.queue = [];
-      S.stable = 0; S.last = null; S.waitClear = false; S.probe = false; S.lastKey = null; S.showing = false;
+      S.stable = 0; S.last = null; S.waitClear = false; S.probe = false; S.lastKey = null; S.lastRes = null; S.showing = false;
       $('#scanner').hidden = false; $('#scanResult').hidden = true;
       $('#scanExam').textContent = mode === 'key' ? 'Quét phiếu đáp án – mã ' + code : ex.name;
       updCount();
@@ -1580,10 +1580,12 @@
         var cs = m && m.corners ? m.corners.map(function (p) { return [p[0] / k, p[1] / k]; }) : null;
         if (S.showing) return loop();
         if (!cs) {
-          S.stable = 0; S.last = null; drawQuad(null);
-          if (S.waitClear) { S.waitClear = false; S.probe = false; } // đã rút phiếu ra khỏi khung
+          S.stable = 0; S.last = null; S.seenT = 0; drawQuad(null);
+          if (++S.clearN >= 3 && (S.waitClear || S.lastRes)) { S.waitClear = false; S.probe = false; S.lastRes = null; S.lastKey = null; } // đã rút phiếu ra khỏi khung (mất 4 góc ≥ 3 khung liền)
+          if (!S.waitClear) $('#scanHint').textContent = 'Đưa cả tờ phiếu vào khung, thấy đủ 4 ô vuông đen ở góc';
           return loop();
         }
+        S.clearN = 0;
         var dist = function (a, b) { return a.reduce(function (s, p, i) { return s + Math.hypot(p[0] - b[i][0], p[1] - b[i][1]); }, 0) / 4; };
         // v1.9: sau khi lưu, chỉ chờ 0,5 giây rồi tự quét tiếp (không cần rút phiếu ra khỏi khung).
         // Phiếu dịch chỗ rõ rệt → coi là phiếu mới, quét ngay. Còn đúng tờ cũ thì kết quả giống hệt → bỏ qua.
@@ -1595,11 +1597,13 @@
         if (!S.waitClear && !S.probe && S.panel && !$('#scanResult').hidden) { $('#scanResult').hidden = true; $('#scanResult').innerHTML = ''; S.panel = null; }
         var moved = S.last ? dist(cs, S.last) : 1e9;
         S.stable = moved < Math.max(vw, vh) * 0.012 ? S.stable + 1 : 1;
+        if (S.stable === 1) S.seenT = Date.now();
         S.last = cs;
         drawQuad(cs, S.waitClear ? '#f59e0b' : (S.stable >= 2 ? '#22c55e' : '#38bdf8'));
         if (S.waitClear) { $('#scanHint').textContent = 'Đã lưu. Đưa phiếu tiếp theo vào khung'; return loop(); }
         $('#scanHint').textContent = S.probe ? 'Đã lưu. Đang chờ phiếu tiếp theo…' : (S.stable >= 2 ? 'Giữ yên…' : 'Đã thấy phiếu');
-        if (S.stable >= 2) captureVideo(); else loop();
+        // chỉ chụp khi đã thấy đủ 4 góc, đứng yên ≥ 3 khung hình liên tiếp và ≥ 0,3 giây
+        if (S.stable >= 3 && Date.now() - (S.seenT || 0) >= 300) captureVideo(); else loop();
       });
     }
     // Đọc 3 khung hình liên tiếp rồi bỏ phiếu từng ô (giảm lỗi do rung tay, bóng, nhiễu ảnh)
@@ -1622,6 +1626,7 @@
       p.then(function () {
         S.busy = false;
         var ok = outs.filter(function (o) { return o.r && o.r.ok; });
+        if (ok.length < Math.min(2, outs.length)) ok = []; // phải đọc được ít nhất 2/3 khung hình mới chấm
         // Phần III: lấy độ đậm trung bình của từng ô qua các khung hình rồi mới đọc
         if (ok.length > 1) ok[0].r.marks.forEach(function (m, i) {
           if (m.b.t !== 'short') return;
@@ -1632,13 +1637,15 @@
         if (!ok.length) {
           S.showing = false;
           var o0 = outs[0] || {};
-          toast(o0.err ? 'Lỗi: ' + o0.err : (o0.r && o0.r.reason) || 'Không đọc được phiếu');
-          S.stable = 0; loop(); return;
+          $('#scanHint').textContent = 'Chưa đọc rõ phiếu – giữ yên, đủ sáng, thấy rõ 4 ô đen';
+          if (o0.err) toast('Lỗi: ' + o0.err);
+          S.stable = 0; S.pauseUntil = Date.now() + 400; loop(); return;
         }
         var best = vote(ok);
         var key = readKey(best.r);
         // đúng tờ vừa lưu vẫn nằm trong khung: không chấm lại, tiếp tục chờ phiếu mới
-        if (S.mode !== 'key' && S.lastKey && key === S.lastKey) {
+        var lr = S.lastRes, sameSheet = lr && (key === S.lastKey || (String(lr.sbd || '') === String(best.r.sbd || '') && String(lr.made || '') === String(best.r.made || '') && ansSimilar(lr, best.r) >= 0.9));
+        if (S.mode !== 'key' && sameSheet) {
           S.showing = false; S.waitClear = true; S.probe = false; S.waitT = Date.now(); S.savedQuad = S.last; S.stable = 0;
           $('#scanHint').textContent = 'Đã lưu. Đưa phiếu tiếp theo vào khung'; loop(); return;
         }
@@ -1983,7 +1990,7 @@
         ex.results = ex.results.filter(function (x) { return x !== res; }); ex.results.push(res); if (!was) S.saved++; save();
         persistImg(); updCount(); beep();
         S.showing = false;
-        if (fromCam) { S.lastKey = S.curKey; S.waitClear = true; S.probe = false; S.waitT = Date.now(); S.savedQuad = S.last; S.stable = 0; loop(); }
+        if (fromCam) { S.lastKey = S.curKey; S.lastRes = { sbd: res.sbd, made: res.made, ans: res.ans }; S.waitClear = true; S.probe = false; S.clearN = 0; S.waitT = Date.now(); S.savedQuad = S.last; S.stable = 0; loop(); }
         paint();
       }
       function removeRes() {
@@ -1992,7 +1999,7 @@
       }
       function done() {
         box.hidden = true; box.innerHTML = ''; S.showing = false; S.panel = null; updCount();
-        if (fromCam) { S.lastKey = S.curKey; S.waitClear = true; S.probe = false; S.waitT = Date.now(); S.savedQuad = S.last; S.stable = 0; clearOverlay(); loop(); }
+        if (fromCam) { S.lastKey = S.curKey; S.lastRes = { sbd: res.sbd, made: res.made, ans: res.ans }; S.waitClear = true; S.probe = false; S.clearN = 0; S.waitT = Date.now(); S.savedQuad = S.last; S.stable = 0; clearOverlay(); loop(); }
         else nextFile();
       }
       S.panel.done = done;
