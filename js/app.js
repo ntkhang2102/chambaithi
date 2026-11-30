@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.2.2';
+  var VERSION = '1.2.3';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -1070,7 +1070,11 @@
       $('#scanExam').textContent = mode === 'key' ? 'Quét phiếu đáp án – mã ' + code : ex.name;
       updCount();
       document.body.style.overflow = 'hidden';
-      history.pushState({ scan: 1 }, '');
+      // App mở từ màn hình chính iPhone: đổi lịch sử trang làm iOS ngắt camera → không dùng (đóng bằng nút ✕)
+      var standalone = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+      var iOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      if (!(standalone && iOS)) history.pushState({ scan: 1 }, '');
+      S.log = []; S.t0 = Date.now();
       if (files && files.length) { S.queue = files.slice(); $('#scanHint').textContent = 'Đang chấm ' + files.length + ' ảnh…'; nextFile(); }
       else { playVideo.auto = false; S.simple = false; startCam(); }
     }
@@ -1096,11 +1100,13 @@
       nv.setAttribute('playsinline', ''); nv.setAttribute('webkit-playsinline', ''); nv.setAttribute('muted', ''); nv.setAttribute('autoplay', '');
       video.parentNode.replaceChild(nv, video); video = nv;
     }
+    function clog(m) { (S.log = S.log || []).push(m + '@' + ((Date.now() - (S.t0 || Date.now())) / 1000).toFixed(1) + 's'); }
     function camDiag() {
       var t = S.track, st = window.navigator.standalone ? 'app ngoài màn hình chính' : 'trình duyệt';
-      return '<br><small style="opacity:.75">[' + st + (t ? ' · track ' + t.readyState + (t.muted ? ', bị tắt tiếng' : '') : ' · chưa có track') + ' · video ' + video.readyState + ' ' + video.videoWidth + '×' + video.videoHeight + ']</small>';
+      return '<br><small style="opacity:.75">[' + st + (t ? ' · track ' + t.readyState + (t.muted ? ', bị tắt tiếng' : '') : ' · chưa có track') + ' · video ' + video.readyState + ' ' + video.videoWidth + '×' + video.videoHeight + (S.log && S.log.length ? ' · ' + S.log.slice(-6).join(', ') : '') + ']</small>';
     }
     function restartCam() {
+      clog('mở lại');
       if (S.stream) S.stream.getTracks().forEach(function (t) { t.stop(); });
       S.stream = null; S.track = null; clearTimeout(S.timer);
       freshVideo();
@@ -1130,8 +1136,9 @@
       attempt(S.simple ? 1 : 0).then(function (st) {
         if ($('#scanner').hidden) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
         S.stream = st; S.track = st.getVideoTracks()[0];
-        if (S.track) {
-          S.track.onended = function () { if (S.stream === st) camMsg('Camera đã bị ngắt (ứng dụng khác dùng camera?). Chạm “Bật camera”.', true); };
+        clog('mở'); if (S.track) {
+          S.track.onmute = function () { clog('tắt tiếng'); }; S.track.onunmute = function () { clog('có hình'); };
+          S.track.onended = function () { clog('ngắt'); if (S.stream === st) camMsg('Camera đã bị ngắt. Chạm “Bật camera”.' + camDiag(), true); };
         }
         video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', ''); video.muted = true;
         video.srcObject = st;
