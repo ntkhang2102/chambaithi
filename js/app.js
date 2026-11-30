@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.7.0';
+  var VERSION = '1.8.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -604,7 +604,8 @@
       (rows.length ? '<button class="btn pri block" id="rReview" style="margin-top:8px">&#128269; Xem lại từng bài (ảnh phiếu, sửa tay)</button>' : '') +
       '<div class="tbwrap" style="margin-top:8px"><table class="tb"><thead><tr><th>#</th><th>SBD</th><th>Họ tên</th><th>Mã</th><th class="right">Điểm</th></tr></thead><tbody>' +
       rows.map(function (x, i) {
-        return '<tr class="click" data-id="' + x.r.id + '"><td>' + (i + 1) + '</td><td>' + esc(x.r.sbd || '?') + '</td><td>' + esc(x.name || '') + (x.inClass || !st.length ? '' : ' <span class="badge red">ngoài DS</span>') + '</td><td>' + esc(x.g.code || x.r.made || '?') + (x.g.guessed ? '*' : '') + '</td><td class="right"><b>' + (x.g.noKey ? '—' : fmt(x.g.score)) + '</b></td></tr>';
+        var nd = sameSbd(ex, x.r).length;
+        return '<tr class="click" data-id="' + x.r.id + '"><td>' + (i + 1) + '</td><td>' + esc(x.r.sbd || '?') + '</td><td>' + esc(x.name || '') + (x.inClass || !st.length ? '' : ' <span class="badge red">ngoài DS</span>') + (nd ? ' <span class="badge red">trùng SBD</span>' : '') + '</td><td>' + esc(x.g.code || x.r.made || '?') + (x.g.guessed ? '*' : '') + '</td><td class="right"><b>' + (x.g.noKey ? '—' : fmt(x.g.score)) + '</b></td></tr>';
       }).join('') + '</tbody></table></div>' +
       (rows.length ? '<div class="small mut" style="margin-top:6px">Điểm tối đa ' + fmt(max) + '. Bấm vào một dòng để xem lại ảnh phiếu và sửa; bấm ‹ › hoặc vuốt ngang để chuyển bài. Dấu * ở mã đề: không đọc được mã đề, dùng đáp án duy nhất.</div>' : '<div class="empty">Chưa có bài nào.</div>') + '</div>' +
       (missing.length ? '<div class="card"><b>Chưa có bài (' + missing.length + ')</b><div class="small mut" style="margin-top:4px">' + missing.map(function (s) { return esc(s.sbd + ' ' + s.ho + ' ' + s.ten); }).join(', ') + '</div></div>' : '');
@@ -618,6 +619,35 @@
       editResult(ex, T, r, function () { tabResults(ex, T, body); }, true);
     };
   }
+  // ---------- Trùng SBD: một SBD có thể có nhiều bài (làm nhiều mã đề, hoặc học sinh tô trùng SBD) ----------
+  function flatAns(r) { var o = []; (r.ans || []).forEach(function (sec) { (sec || []).forEach(function (q) { if (Array.isArray(q)) q.forEach(function (v) { o.push(v || ''); }); else o.push(q || ''); }); }); return o; }
+  function ansSimilar(a, b) {
+    var x = flatAns(a), y = flatAns(b), n = 0, same = 0;
+    for (var i = 0; i < Math.max(x.length, y.length); i++) { if (!x[i] && !y[i]) continue; n++; if (x[i] === y[i]) same++; }
+    return n ? same / n : 1;
+  }
+  function sameSbd(ex, r) { return (ex.results || []).filter(function (x) { return x !== r && x.id !== r.id && r.sbd && Report.sbdKey(x.sbd) === Report.sbdKey(r.sbd); }); }
+  // Quét lại đúng tờ đã chấm: cùng SBD, cùng mã đề, bài làm gần như giống hệt
+  function rescanOf(ex, r) { return sameSbd(ex, r).filter(function (x) { return String(x.made || '').toUpperCase() === String(r.made || '').toUpperCase() && ansSimilar(x, r) >= 0.9; })[0]; }
+  // Chọn học sinh trong danh sách lớp để gán SBD
+  function pickStudent(ex, cb) {
+    var st = studentsOf(ex);
+    if (!st.length) { toast('Bài thi chưa có danh sách lớp – gõ SBD trực tiếp'); return; }
+    modal('<h2 style="margin-top:0">Chọn học sinh</h2><input class="in" id="psQ" placeholder="Gõ tên hoặc SBD để tìm" autocomplete="off"><div id="psL" class="ps-list"></div><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn" data-close>Đóng</button></div>', function (box, close) {
+      var low = function (x) { return String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd'); };
+      var draw = function () {
+        var q = low($('#psQ', box).value.trim());
+        var list = st.filter(function (s) { return !q || low(s.sbd + ' ' + s.ho + ' ' + s.ten).indexOf(q) >= 0; });
+        $('#psL', box).innerHTML = list.map(function (s) {
+          var n = (ex.results || []).filter(function (r) { return Report.sbdKey(r.sbd) === Report.sbdKey(s.sbd); }).length;
+          return '<button class="ps-item" data-sbd="' + esc(s.sbd) + '"><b>' + esc(s.sbd) + '</b> ' + esc(s.ho + ' ' + s.ten) + ' <small class="mut">' + esc(s.lop || '') + (n ? ' · đã có ' + n + ' bài' : ' · chưa có bài') + '</small></button>';
+        }).join('') || '<div class="small mut">Không tìm thấy.</div>';
+        $$('.ps-item', box).forEach(function (b) { b.onclick = function () { close(); cb(b.dataset.sbd); }; });
+      };
+      $('#psQ', box).oninput = draw; draw();
+    });
+  }
+
   // ---------- Xem lại từng bài sau khi chấm (ảnh phiếu + sửa tay, chuyển bài ‹ ›) ----------
   function resBubbleOn(res, b, m) {
     var a = res.ans && res.ans[b.s];
@@ -667,6 +697,7 @@
       if (!res.sbd || /\?/.test(res.sbd)) warns.push('SBD chưa đọc rõ'); else if (st.length && !s) warns.push('SBD không có trong DS lớp');
       if (g.noKey) warns.push('chưa có đáp án mã ' + esc(res.made || '?'));
       var nsus = Object.keys(res.sus || {}).length; if (nsus) warns.push(nsus + ' câu Phần III cần xem (ô vàng)');
+      var same = sameSbd(ex, res); if (same.length) warns.push('<b>trùng SBD</b> với ' + same.length + ' bài khác (mã ' + same.map(function (x) { return esc(x.made || '?'); }).join(', ') + ') – nếu là HS khác hãy sửa SBD hoặc bấm 👤 để chọn HS');
       var tl = shortSec.map(function (si) {
         var h = '';
         for (var q = 0; q < cfg[si].n; q++) {
@@ -678,7 +709,7 @@
       el.innerHTML = '<div class="rv-top"><button class="icon-btn" id="rvX" aria-label="Đóng">&#10005;</button><button class="icon-btn" id="rvP"' + (idx ? '' : ' disabled') + '>&#8249;</button><div class="grow center"><b>Bài ' + (idx + 1) + ' / ' + ids.length + '</b><div class="small" style="opacity:.85">' + esc(ex.name) + '</div></div><button class="icon-btn" id="rvN"' + (idx < ids.length - 1 ? '' : ' disabled') + '>&#8250;</button></div>' +
         '<div class="rv-body">' +
         '<div class="rp-head"><div class="grow" style="min-width:0"><div class="rp-name">' + (s ? esc(s.ho + ' ' + s.ten) : esc(res.name || '') || '<span class="mut">(không rõ tên)</span>') + (s && s.lop ? ' <span class="small mut">· ' + esc(s.lop) + '</span>' : '') + '</div>' +
-        '<div class="row" style="gap:6px;margin-top:3px"><span class="small mut">SBD</span><input class="in sm" id="rvSbd" value="' + esc(res.sbd) + '" inputmode="numeric" style="width:76px"><span class="small mut">Mã</span><input class="in sm" id="rvMade" value="' + esc(res.made) + '" style="width:54px"></div></div>' +
+        '<div class="row" style="gap:6px;margin-top:3px"><span class="small mut">SBD</span><input class="in sm" id="rvSbd" value="' + esc(res.sbd) + '" inputmode="numeric" style="width:76px"><span class="small mut">Mã</span><input class="in sm" id="rvMade" value="' + esc(res.made) + '" style="width:54px">' + (st.length ? '<button class="btn sm" id="rvPick" title="Chọn học sinh trong danh sách">&#128100;</button>' : '') + '</div></div>' +
         '<div class="right"><div class="score-big">' + (g.noKey ? '—' : fmt(g.score)) + '</div><div class="small mut">' + (g.noKey ? '' : g.parts.map(function (p) { return p.ok + '/' + p.tot; }).join(' · ')) + '</div></div></div>' +
         (warns.length ? '<div class="rp-warn">⚠ ' + warns.join(' · ') + '</div>' : '') +
         '<div class="rp-img" id="rvImg">' + (imgRec === false ? '<div class="small mut center">Không có ảnh phiếu (bài nhập tay, chấm trên máy khác, hoặc từ bản cũ).<br>Vẫn sửa được bằng nút “Sửa chi tiết”.</div>' : (imgRec ? '' : '<div class="small mut">Đang mở ảnh…</div>')) + '</div>' +
@@ -708,7 +739,8 @@
       $('#rvX').onclick = close;
       $('#rvP').onclick = $('#rvPrev2').onclick = function () { go(idx - 1); };
       $('#rvN').onclick = $('#rvNext2').onclick = function () { go(idx + 1); };
-      $('#rvSbd').onchange = function () { res.sbd = this.value.trim(); save(); paint(); };
+      $('#rvSbd').onchange = function () { res.sbd = this.value.trim(); save(); paint(); toast('Đã sửa SBD'); };
+      if ($('#rvPick')) $('#rvPick').onclick = function () { pickStudent(ex, function (sbd) { res.sbd = sbd; save(); paint(); toast('Đã gán SBD ' + sbd); }); };
       $('#rvMade').onchange = function () { res.made = this.value.trim().toUpperCase(); save(); paint(); };
       $$('.rp-tl input', el).forEach(function (inp) {
         inp.onchange = function () {
@@ -779,8 +811,8 @@
           if (i >= 0) ex.results[i] = tmp; else ex.results.push(tmp);
           save(); $('#modal').hidden = true; toast('Đã lưu'); done && done();
         };
-        if (dup) confirmBox('SBD ' + esc(tmp.sbd) + ' đã có bài khác. Thay bài cũ bằng bài này?', 'Thay').then(function (ok) { if (ok) commit(); });
-        else commit();
+        if (dup) { dup = null; toast('Lưu ý: SBD ' + tmp.sbd + ' còn bài khác – giữ cả hai', 3500); }
+        commit();
       };
       if (!isNew) $('#eDel', box).onclick = function () {
         confirmBox('Xoá bài của SBD ' + esc(r.sbd) + '?', 'Xoá', true).then(function (ok) {
@@ -1599,13 +1631,14 @@
 
       function info() {
         var g = Report.grade(T, ex, res), s = Report.findStudent(st, res.sbd);
-        var dup = (ex.results || []).filter(function (x) { return x !== res && res.sbd && Report.sbdKey(x.sbd) === Report.sbdKey(res.sbd); })[0];
+        var same = sameSbd(ex, res), dup = rescanOf(ex, res);
         var warns = [];
         if (!res.sbd || /\?/.test(res.sbd)) warns.push('SBD chưa đọc rõ');
         else if (st.length && !s) warns.push('SBD không có trong DS lớp');
         if (g.noKey) warns.push('chưa có đáp án mã ' + esc(res.made || '?'));
         else if (g.guessed) warns.push('không đọc được mã đề, tạm dùng mã ' + esc(g.code));
-        if (dup) warns.push('SBD đã có bài ' + fmt(Report.grade(T, ex, dup).score) + 'đ');
+        if (dup) warns.push('tờ này đã chấm trước đó – đã cập nhật bài cũ');
+        else if (same.length) warns.push('<b>trùng SBD</b> với ' + same.length + ' bài khác (mã ' + same.map(function (x) { return esc(x.made || '?'); }).join(', ') + ') – vẫn giữ cả hai; nếu là HS khác hãy sửa SBD');
         var multi = 0; g.items.forEach(function (it) { if (it.stu && it.stu.length > 1 && it.type !== 'short') multi++; });
         if (multi) warns.push(multi + ' câu tô 2 ô');
         var nsus = Object.keys(res.sus || {}).length;
@@ -1644,20 +1677,21 @@
         }).join('');
         box.innerHTML =
           '<div class="rp-head"><div class="grow" style="min-width:0"><div class="rp-name">' + (I.s ? esc(I.s.ho + ' ' + I.s.ten) : '<span class="mut">(không rõ tên)</span>') + '</div>' +
-          '<div class="row" style="gap:6px;margin-top:3px"><span class="small mut">SBD</span><input class="in sm" id="rsSbd" value="' + esc(res.sbd) + '" inputmode="numeric" style="width:76px"><span class="small mut">Mã</span><input class="in sm" id="rsMade" value="' + esc(res.made) + '" style="width:54px"></div></div>' +
+          '<div class="row" style="gap:6px;margin-top:3px"><span class="small mut">SBD</span><input class="in sm" id="rsSbd" value="' + esc(res.sbd) + '" inputmode="numeric" style="width:76px"><span class="small mut">Mã</span><input class="in sm" id="rsMade" value="' + esc(res.made) + '" style="width:54px">' + (st.length ? '<button class="btn sm" id="rsPick" title="Chọn học sinh trong danh sách">&#128100;</button>' : '') + '</div></div>' +
           '<div class="right"><div class="score-big">' + (g.noKey ? '—' : fmt(g.score)) + '</div><div class="small mut">' + (g.noKey ? '' : g.parts.map(function (p) { return p.ok + '/' + p.tot; }).join(' · ')) + '</div></div></div>' +
           (I.warns.length ? '<div class="rp-warn">⚠ ' + I.warns.join(' · ') + '</div>' : '') +
           '<div class="rp-img" id="rsImg"></div>' +
           (tl ? '<div class="rp-tl"><b>P.III</b>' + tl + '</div>' : '') +
           '<div class="rp-act">' + (saved
             ? '<span class="small ok grow">✓ Đã lưu' + (fromCam ? ' · đưa phiếu mới vào để chấm tiếp' : '') + '</span><button class="btn sm danger" id="rsDel">Xoá</button><button class="btn sm" id="rsSkip">' + (fromCam ? 'Ẩn' : 'Ảnh tiếp') + '</button>'
-            : (I.dup ? '<button class="btn pri grow" id="rsSave">Thay bài cũ</button>' : '<button class="btn pri grow" id="rsSave">Lưu</button>') + '<button class="btn" id="rsSkip">Bỏ qua</button>') + '</div>';
+            : '<button class="btn pri grow" id="rsSave">Lưu</button><button class="btn" id="rsSkip">Bỏ qua</button>') + '</div>';
         box.hidden = false;
         var cvs = drawView(g);
         $('#rsImg').appendChild(cvs);
         cvs.onclick = function (e) { tapBubble(e, cvs); };
         $('#rsSbd').onchange = function () { res.sbd = this.value.trim(); changed(); };
         $('#rsMade').onchange = function () { res.made = this.value.trim().toUpperCase(); changed(); };
+        if ($('#rsPick')) $('#rsPick').onclick = function () { S.pauseUntil = Date.now() + 120000; pickStudent(ex, function (sbd) { res.sbd = sbd; S.pauseUntil = Date.now() + 1500; changed(); }); };
         $$('.rp-tl input', box).forEach(function (inp) {
           inp.onfocus = function () { S.pauseUntil = Date.now() + 60000; };
           inp.onblur = function () { S.pauseUntil = Date.now() + 1500; };
@@ -1670,7 +1704,7 @@
         });
         $$('.rp-head input', box).forEach(function (inp) { inp.onfocus = function () { S.pauseUntil = Date.now() + 60000; }; inp.onblur = function () { S.pauseUntil = Date.now() + 1500; }; });
         if (saved) $('#rsDel').onclick = function () { removeRes(); done(); };
-        else $('#rsSave').onclick = function () { commit(I.dup); };
+        else $('#rsSave').onclick = function () { commit(rescanOf(ex, res)); };
         $('#rsSkip').onclick = function () { done(); };
       }
       // chạm vào ô tròn trên ảnh để tô / bỏ tô (Phần I, II)
@@ -1716,7 +1750,7 @@
       }
       S.panel.done = done;
       var I0 = info();
-      if (D.settings.autoSave && !I0.dup) { commit(null); return; }
+      if (D.settings.autoSave) { if (I0.dup) toast('Tờ này đã chấm trước đó – đã cập nhật bài cũ'); commit(I0.dup || null); return; }
       // chưa lưu (trùng SBD hoặc tắt tự lưu): dừng quét chờ chọn
       S.showing = true;
       paint();

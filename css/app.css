@@ -186,3 +186,7 @@ button, .btn, .chip, .bottomnav a, .scan-btn { -webkit-user-select: none; user-s
 .rv-top .icon-btn[disabled] { opacity: .35; }
 .rv-top .center, .center { text-align: center; }
 .rv-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 6px; background: #fff; padding: 10px 10px calc(8px + var(--safe-b)); }
+.ps-list { max-height: 55vh; overflow: auto; margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.ps-item { text-align: left; border: 1px solid var(--bd); background: #fff; border-radius: 8px; padding: 9px 10px; font-size: 15px; cursor: pointer; }
+.ps-item:active { background: var(--pri-l); }
+.rp-warn b { color: #b91c1c; }
