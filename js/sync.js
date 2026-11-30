@@ -160,17 +160,30 @@
 
   function start() {
     setState('sync', 'Đang tải dữ liệu từ tài khoản…');
-    if (meta.uid !== user.uid) {
-      resetMeta(user.uid);
-      // lần đầu đăng nhập trên máy này: dữ liệu sẵn có được coi là cũ, gộp với dữ liệu trên tài khoản
-      var ents = entities(A.get());
-      Object.keys(ents).forEach(function (k) { meta.h[k] = hash(ser(k, ents[k])); meta.upd[k] = 1; meta.dirty[k] = 1; });
-      saveMeta();
-    }
+    var first = meta.uid !== user.uid;
+    if (first) resetMeta(user.uid);
     return col().where('ts', '>', fb.firestore.Timestamp.fromMillis(meta.lastTs || 0)).get().then(function (snap) {
+      if (first) {
+        var D = A.get();
+        var has = false;
+        snap.forEach(function (doc) { var d = doc.data(); if (d && !d.del && d.k !== 'settings') has = true; });
+        if (has) {
+          // Đăng nhập trên máy này lần đầu: tài khoản đã có dữ liệu → bỏ dữ liệu cũ trên máy, lấy đúng theo tài khoản
+          D.classes.splice(0); D.exams.splice(0); D.templates.splice(0);
+          if (A.cleared) A.cleared();
+        } else {
+          // Tài khoản còn trống: đưa dữ liệu đang có trên máy lên tài khoản
+          var ents = entities(D);
+          Object.keys(ents).forEach(function (k) { meta.h[k] = hash(ser(k, ents[k])); meta.upd[k] = Date.now(); meta.dirty[k] = 1; });
+        }
+        saveMeta();
+      }
+      return snap;
+    }).then(function (snap) {
       var docs = [], maxTs = meta.lastTs || 0;
       snap.forEach(function (doc) { var d = doc.data(); if (d.ts && d.ts.toMillis) maxTs = Math.max(maxTs, d.ts.toMillis()); docs.push(d); });
       applyRemote(docs);
+      if (first) A.applied();
       meta.lastTs = maxTs; saveMeta();
       touch(1);
       return push();
@@ -231,6 +244,7 @@
       ensureSdk().catch(function (e) { setState('err', e.message); });
       root.addEventListener('online', function () { if (user) { push(); listen(); } });
       root.addEventListener('offline', function () { if (user) setState('offline'); });
+      document.addEventListener('visibilitychange', function () { if (!document.hidden && user && db) { touch(); push().then(listen); } });
     },
     changed: changed,
     // Tài khoản: nhập tên đăng nhập (VD: thaykhang) hoặc email. Tên không có @ được đổi thành email nội bộ.

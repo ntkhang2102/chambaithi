@@ -1,5 +1,5 @@
 /* Lưu app vào máy để dùng khi không có mạng. Đổi VERSION mỗi lần cập nhật. */
-var VERSION = 'cbt-1.6.0';
+var VERSION = 'cbt-1.7.0';
 var FILES = ['./', 'index.html', 'css/app.css', 'js/layout.js', 'js/templates.js', 'js/scanner.js', 'js/xlsx.js', 'js/report.js', 'js/app.js', 'js/sync.js', 'js/firebase-config.js', 'js/worker.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 self.addEventListener('install', function (e) { e.waitUntil(caches.open(VERSION).then(function (c) { return c.addAll(FILES); }).then(function () { return self.skipWaiting(); })); });
 self.addEventListener('activate', function (e) {

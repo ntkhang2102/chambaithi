@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.6.0';
+  var VERSION = '1.7.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -12,7 +12,7 @@
   // ---------- Dữ liệu ----------
   function normalize(d) {
     d = d || {};
-    d.settings = Object.assign({ school: '', thr: 0.33, autoSave: true, sound: true }, d.settings || {});
+    d.settings = Object.assign({ school: '', thr: 0.33, autoSave: true, sound: true, imgLevel: 40 }, d.settings || {});
     if (!d.settings.mig130) { d.settings.autoSave = true; d.settings.mig130 = true; } // từ v1.3: mặc định tự lưu
     d.classes = d.classes || []; d.exams = d.exams || []; d.templates = d.templates || [];
     d.exams.forEach(function (e) { if (!e.classIds) e.classIds = e.classId ? [e.classId] : []; delete e.classId; e.maps = e.maps || {}; e.keys = e.keys || {}; e.results = e.results || []; });
@@ -601,20 +601,134 @@
     body.innerHTML = '<div class="card"><div class="row"><b class="grow">' + rows.length + ' bài' + (st.length ? ' / ' + st.length + ' HS' : '') + '</b>' +
       '<select class="in" id="rSort" style="width:auto"><option value="stt">Theo danh sách</option><option value="score">Theo điểm</option><option value="time">Mới quét</option></select>' +
       '<button class="btn sm" id="rAdd">+ Nhập tay</button></div>' +
+      (rows.length ? '<button class="btn pri block" id="rReview" style="margin-top:8px">&#128269; Xem lại từng bài (ảnh phiếu, sửa tay)</button>' : '') +
       '<div class="tbwrap" style="margin-top:8px"><table class="tb"><thead><tr><th>#</th><th>SBD</th><th>Họ tên</th><th>Mã</th><th class="right">Điểm</th></tr></thead><tbody>' +
       rows.map(function (x, i) {
         return '<tr class="click" data-id="' + x.r.id + '"><td>' + (i + 1) + '</td><td>' + esc(x.r.sbd || '?') + '</td><td>' + esc(x.name || '') + (x.inClass || !st.length ? '' : ' <span class="badge red">ngoài DS</span>') + '</td><td>' + esc(x.g.code || x.r.made || '?') + (x.g.guessed ? '*' : '') + '</td><td class="right"><b>' + (x.g.noKey ? '—' : fmt(x.g.score)) + '</b></td></tr>';
       }).join('') + '</tbody></table></div>' +
-      (rows.length ? '<div class="small mut" style="margin-top:6px">Điểm tối đa ' + fmt(max) + '. Bấm vào một dòng để xem chi tiết hoặc sửa. Dấu * ở mã đề: không đọc được mã đề, dùng đáp án duy nhất.</div>' : '<div class="empty">Chưa có bài nào.</div>') + '</div>' +
+      (rows.length ? '<div class="small mut" style="margin-top:6px">Điểm tối đa ' + fmt(max) + '. Bấm vào một dòng để xem lại ảnh phiếu và sửa; bấm ‹ › hoặc vuốt ngang để chuyển bài. Dấu * ở mã đề: không đọc được mã đề, dùng đáp án duy nhất.</div>' : '<div class="empty">Chưa có bài nào.</div>') + '</div>' +
       (missing.length ? '<div class="card"><b>Chưa có bài (' + missing.length + ')</b><div class="small mut" style="margin-top:4px">' + missing.map(function (s) { return esc(s.sbd + ' ' + s.ho + ' ' + s.ten); }).join(', ') + '</div></div>' : '');
     $('#rSort').value = sort;
     $('#rSort').onchange = function () { tabResults.sort = this.value; tabResults(ex, T, body); };
-    $$('tr.click', body).forEach(function (tr) { tr.onclick = function () { editResult(ex, T, ex.results.filter(function (r) { return r.id === tr.dataset.id; })[0], function () { tabResults(ex, T, body); }); }; });
+    var order = rows.map(function (x) { return x.r.id; });
+    $$('tr.click', body).forEach(function (tr) { tr.onclick = function () { openReview(ex, T, order.slice(), order.indexOf(tr.dataset.id), function () { tabResults(ex, T, body); }); }; });
+    if ($('#rReview')) $('#rReview').onclick = function () { openReview(ex, T, order.slice(), 0, function () { tabResults(ex, T, body); }); };
     $('#rAdd').onclick = function () {
       var r = { id: uid(), sbd: '', made: Object.keys(ex.keys || {})[0] || '', ans: Templates && emptyAns(T), time: new Date().toISOString(), manual: true };
       editResult(ex, T, r, function () { tabResults(ex, T, body); }, true);
     };
   }
+  // ---------- Xem lại từng bài sau khi chấm (ảnh phiếu + sửa tay, chuyển bài ‹ ›) ----------
+  function resBubbleOn(res, b, m) {
+    var a = res.ans && res.ans[b.s];
+    if (b.t === 'mcq') { var v = a && a[b.q]; return !!v && v.indexOf(b.o) >= 0; }
+    if (b.t === 'tf') { var t = a && a[b.q] && a[b.q][b.sub]; return !!t && t.indexOf(b.v) >= 0; }
+    if (b.t === 'short') return res.edited && res.edited['s' + b.s + '_' + b.q] ? false : !!(m && m.on);
+    return !!(m && m.on);
+  }
+  function paintResMarks(c, marks, res, key) {
+    (marks || []).forEach(function (m) {
+      var b = m.b, color = null, kv = null, on = resBubbleOn(res, b, m);
+      if (key) { if (b.t === 'mcq') kv = (key[b.s] || [])[b.q]; else if (b.t === 'tf') kv = ((key[b.s] || [])[b.q] || [])[b.sub]; }
+      var mine = b.t === 'mcq' ? b.o : b.v;
+      if (on) color = (b.t === 'sbd' || b.t === 'made') ? '#7c3aed' : (kv ? (kv === mine ? '#16a34a' : '#dc2626') : (b.t === 'short' ? '#ea580c' : '#f59e0b'));
+      else if (kv && kv === mine) color = '#2563eb';
+      if (!color) return;
+      c.lineWidth = Math.max(2, m.r * 0.28); c.strokeStyle = color;
+      c.beginPath(); c.arc(m.x, m.y, m.r * 1.2, 0, Math.PI * 2); c.stroke();
+    });
+  }
+  function openReview(ex, T, ids, idx, onClose) {
+    var el = $('#review');
+    if (!el) { el = document.createElement('section'); el.id = 'review'; el.className = 'review'; document.body.appendChild(el); }
+    var st = studentsOf(ex), cfg = Report.cfgOf(T, ex), cur = null, imgRec = null, base = null, token = 0;
+    var shortSec = T.sections.map(function (s, i) { return s.type === 'short' && cfg[i].n ? i : -1; }).filter(function (i) { return i >= 0; });
+    document.body.style.overflow = 'hidden';
+    function resAt(i) { return (ex.results || []).filter(function (r) { return r.id === ids[i]; })[0]; }
+    function close() { el.hidden = true; el.innerHTML = ''; document.body.style.overflow = ''; onClose && onClose(); }
+    function go(i) {
+      if (i < 0 || i >= ids.length) return;
+      idx = i; cur = resAt(i); base = null; imgRec = null;
+      if (!cur) { ids.splice(i, 1); if (!ids.length) return close(); return go(Math.min(i, ids.length - 1)); }
+      var my = ++token;
+      paint();
+      IDB.get(cur.id).then(function (rec) {
+        if (my !== token) return;
+        if (!rec || !rec.img) { imgRec = false; paint(); return; }
+        var im = new Image();
+        im.onload = function () { if (my !== token) return; base = im; imgRec = rec; URL.revokeObjectURL(im.src); paint(); };
+        im.onerror = function () { imgRec = false; paint(); };
+        im.src = URL.createObjectURL(rec.img);
+      });
+    }
+    function paint() {
+      var res = cur, g = Report.grade(T, ex, res), s = Report.findStudent(st, res.sbd), key = g.noKey ? null : ex.keys[g.code];
+      var warns = [];
+      if (!res.sbd || /\?/.test(res.sbd)) warns.push('SBD chưa đọc rõ'); else if (st.length && !s) warns.push('SBD không có trong DS lớp');
+      if (g.noKey) warns.push('chưa có đáp án mã ' + esc(res.made || '?'));
+      var nsus = Object.keys(res.sus || {}).length; if (nsus) warns.push(nsus + ' câu Phần III cần xem (ô vàng)');
+      var tl = shortSec.map(function (si) {
+        var h = '';
+        for (var q = 0; q < cfg[si].n; q++) {
+          var v = res.ans[si][q] == null ? '' : res.ans[si][q], kv = key && key[si] ? key[si][q] : null, ok = kv != null && kv !== '' && Report.shortEq(v, kv), sus = res.sus && res.sus['s' + si + '_' + q];
+          h += '<label class="tl' + (sus ? ' sus' : (v === '' ? '' : (kv != null && kv !== '' ? (ok ? ' ok' : ' bad') : ''))) + '"><i>' + (q + 1) + '</i><input data-si="' + si + '" data-q="' + q + '" value="' + esc(v) + '" inputmode="decimal" autocomplete="off"><small class="tlk">' + (kv != null && kv !== '' ? 'ĐA ' + esc(String(kv).split(/[|;]/)[0]) : '&nbsp;') + '</small></label>';
+        }
+        return h;
+      }).join('');
+      el.innerHTML = '<div class="rv-top"><button class="icon-btn" id="rvX" aria-label="Đóng">&#10005;</button><button class="icon-btn" id="rvP"' + (idx ? '' : ' disabled') + '>&#8249;</button><div class="grow center"><b>Bài ' + (idx + 1) + ' / ' + ids.length + '</b><div class="small" style="opacity:.85">' + esc(ex.name) + '</div></div><button class="icon-btn" id="rvN"' + (idx < ids.length - 1 ? '' : ' disabled') + '>&#8250;</button></div>' +
+        '<div class="rv-body">' +
+        '<div class="rp-head"><div class="grow" style="min-width:0"><div class="rp-name">' + (s ? esc(s.ho + ' ' + s.ten) : esc(res.name || '') || '<span class="mut">(không rõ tên)</span>') + (s && s.lop ? ' <span class="small mut">· ' + esc(s.lop) + '</span>' : '') + '</div>' +
+        '<div class="row" style="gap:6px;margin-top:3px"><span class="small mut">SBD</span><input class="in sm" id="rvSbd" value="' + esc(res.sbd) + '" inputmode="numeric" style="width:76px"><span class="small mut">Mã</span><input class="in sm" id="rvMade" value="' + esc(res.made) + '" style="width:54px"></div></div>' +
+        '<div class="right"><div class="score-big">' + (g.noKey ? '—' : fmt(g.score)) + '</div><div class="small mut">' + (g.noKey ? '' : g.parts.map(function (p) { return p.ok + '/' + p.tot; }).join(' · ')) + '</div></div></div>' +
+        (warns.length ? '<div class="rp-warn">⚠ ' + warns.join(' · ') + '</div>' : '') +
+        '<div class="rp-img" id="rvImg">' + (imgRec === false ? '<div class="small mut center">Không có ảnh phiếu (bài nhập tay, chấm trên máy khác, hoặc từ bản cũ).<br>Vẫn sửa được bằng nút “Sửa chi tiết”.</div>' : (imgRec ? '' : '<div class="small mut">Đang mở ảnh…</div>')) + '</div>' +
+        (tl ? '<div class="rp-tl"><b>P.III</b>' + tl + '</div>' : '') +
+        '<div class="rp-act"><button class="btn sm danger" id="rvDel">Xoá</button><button class="btn sm" id="rvEdit">Sửa chi tiết</button><span class="grow"></span><button class="btn sm" id="rvPrev2"' + (idx ? '' : ' disabled') + '>‹ Trước</button><button class="btn sm pri" id="rvNext2"' + (idx < ids.length - 1 ? '' : ' disabled') + '>Sau ›</button></div>' +
+        '</div>';
+      el.hidden = false;
+      if (imgRec && base) {
+        var cv = document.createElement('canvas'); cv.width = base.naturalWidth; cv.height = base.naturalHeight;
+        var c = cv.getContext('2d'); c.drawImage(base, 0, 0); paintResMarks(c, imgRec.marks, res, key);
+        $('#rvImg').appendChild(cv);
+        cv.onclick = function (e) {
+          var rc = cv.getBoundingClientRect(), x = (e.clientX - rc.left) * cv.width / rc.width, y = (e.clientY - rc.top) * cv.height / rc.height, best = null, bd = 1e9;
+          imgRec.marks.forEach(function (m) { var d = Math.hypot(m.x - x, m.y - y); if (d < bd) { bd = d; best = m; } });
+          if (!best || bd > best.r * 1.8) return;
+          var b = best.b, a = res.ans[b.s];
+          if (b.t === 'mcq') a[b.q] = a[b.q] === b.o ? null : b.o;
+          else if (b.t === 'tf') { a[b.q] = (a[b.q] || [null, null, null, null]).slice(); a[b.q][b.sub] = a[b.q][b.sub] === b.v ? null : b.v; }
+          else { toast(b.t === 'short' ? 'Sửa Phần III ở các ô số bên dưới ảnh' : 'Sửa SBD / mã đề ở ô phía trên'); return; }
+          save(); paint();
+        };
+        // vuốt ngang để chuyển bài
+        var sx = null, sy = null;
+        cv.addEventListener('touchstart', function (e) { sx = e.touches[0].clientX; sy = e.touches[0].clientY; }, { passive: true });
+        cv.addEventListener('touchend', function (e) { if (sx == null) return; var dx = e.changedTouches[0].clientX - sx, dy = e.changedTouches[0].clientY - sy; sx = null; if (Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.5) go(idx + (dx < 0 ? 1 : -1)); }, { passive: true });
+      }
+      $('#rvX').onclick = close;
+      $('#rvP').onclick = $('#rvPrev2').onclick = function () { go(idx - 1); };
+      $('#rvN').onclick = $('#rvNext2').onclick = function () { go(idx + 1); };
+      $('#rvSbd').onchange = function () { res.sbd = this.value.trim(); save(); paint(); };
+      $('#rvMade').onchange = function () { res.made = this.value.trim().toUpperCase(); save(); paint(); };
+      $$('.rp-tl input', el).forEach(function (inp) {
+        inp.onchange = function () {
+          var si = +inp.dataset.si, q = +inp.dataset.q, v = inp.value.trim().replace('.', ',');
+          res.ans[si][q] = v || null; res.edited = res.edited || {}; res.edited['s' + si + '_' + q] = 1;
+          if (res.sus) delete res.sus['s' + si + '_' + q];
+          save(); paint();
+        };
+      });
+      $('#rvDel').onclick = function () {
+        confirmBox('Xoá bài của SBD ' + esc(res.sbd || '?') + '?', 'Xoá', true).then(function (ok) {
+          if (!ok) return; ex.results = ex.results.filter(function (x) { return x !== res; }); IDB.del(res.id); save();
+          ids.splice(idx, 1); if (!ids.length) close(); else go(Math.min(idx, ids.length - 1));
+        });
+      };
+      $('#rvEdit').onclick = function () { editResult(ex, T, res, function () { cur = resAt(idx) || cur; paint(); }); };
+    }
+    go(idx);
+  }
+
   function emptyAns(T) { return T.sections.map(function (s) { var a = []; for (var i = 0; i < s.n; i++) a.push(s.type === 'tf' ? [null, null, null, null] : null); return a; }); }
 
   function editResult(ex, T, r, done, isNew) {
@@ -1003,6 +1117,8 @@
       '<div class="small mut">Giảm nếu học sinh tô nhạt bị bỏ sót; tăng nếu vết tẩy bị nhận là đã tô. Mặc định 33%.</div>' +
       '<label class="chk" style="margin-top:10px"><input type="checkbox" id="sAuto"' + (s.autoSave ? ' checked' : '') + '> Tự lưu ngay sau khi quét (không cần bấm Lưu)</label>' +
       '<label class="chk" style="margin-top:6px"><input type="checkbox" id="sSound"' + (s.sound ? ' checked' : '') + '> Phát tiếng bíp / rung khi quét xong</label>' +
+      '<label class="f">Cân sáng ảnh phiếu đã chấm: <span id="lvV">' + (s.imgLevel == null ? 40 : s.imgLevel) + '%</span></label><input type="range" id="sLv" min="0" max="100" step="10" value="' + (s.imgLevel == null ? 40 : s.imgLevel) + '" style="width:100%">' +
+      '<div class="small mut">0% = giữ nguyên ảnh chụp; càng cao nền giấy càng trắng đều, vết tô càng rõ. Chỉ đổi ảnh hiển thị, không đổi kết quả chấm. Mặc định 40%.</div>' +
       '<label class="f">Tên trường (in trên phiếu riêng)</label><input class="in" id="sSchool" value="' + esc(s.school) + '">' +
       '</div>' + syncCard() + '<div class="card"><h2>Dữ liệu</h2><div class="small mut">Mọi dữ liệu chỉ lưu trên máy này (' + Math.round(size / 1024) + ' KB). Nên tải bản sao lưu định kỳ.</div>' +
       '<div class="grid2" style="margin-top:10px"><button class="btn" id="sBak">&#11015; Sao lưu</button><label class="btn">&#11014; Khôi phục<input type="file" id="sRes" accept=".json" hidden></label></div>' +
@@ -1010,6 +1126,7 @@
       '<div class="card small mut">Chấm Bài Thi v' + VERSION + ' · Chấm phiếu BGD &amp; ZipGrade bằng camera · Chạy hoàn toàn trên trình duyệt, không gửi ảnh lên mạng.</div>';
     bindSync();
     $('#sThr').oninput = function () { s.thr = +this.value / 100; $('#thrV').textContent = this.value + '%'; save(); };
+    $('#sLv').oninput = function () { s.imgLevel = +this.value; $('#lvV').textContent = this.value + '%'; save(); };
     $('#sAuto').onchange = function () { s.autoSave = this.checked; save(); };
     $('#sSound').onchange = function () { s.sound = this.checked; save(); };
     $('#sSchool').onchange = function () { s.school = this.value.trim(); tplCache = {}; save(); };
@@ -1369,6 +1486,8 @@
     }
     // Cân sáng: đưa nền giấy về trắng đều (bù chỗ tối / chỗ chói), tăng tương phản vết tô
     function autoLevel(d, W, H) {
+      var lv = (D.settings.imgLevel == null ? 40 : D.settings.imgLevel) / 100, ct = 1 + 0.2 * lv;
+      if (lv <= 0) return;
       var cs = 28, nx = Math.ceil(W / cs), ny = Math.ceil(H / cs), v = new Float32Array(nx * ny), hist = new Uint32Array(256), cx, cy, x, y;
       for (cy = 0; cy < ny; cy++) for (cx = 0; cx < nx; cx++) {
         hist.fill(0); var n = 0;
@@ -1386,8 +1505,8 @@
         for (x = 0; x < W; x++) {
           var fx = Math.min(nx - 1, Math.max(0, x / cs - 0.5)), x0 = fx | 0, x1 = Math.min(nx - 1, x0 + 1), ax = fx - x0;
           var w = (m[y0 * nx + x0] * (1 - ax) + m[y0 * nx + x1] * ax) * (1 - ay) + (m[y1 * nx + x0] * (1 - ax) + m[y1 * nx + x1] * ax) * ay;
-          var f = 250 / w, o2 = (y * W + x) * 4;
-          for (var c = 0; c < 3; c++) { var val = d[o2 + c] * f; val = val > 250 ? 255 : 255 - (255 - val) * 1.15; d[o2 + c] = val < 0 ? 0 : val; }
+          var f = 1 + (240 / w - 1) * lv, o2 = (y * W + x) * 4;
+          for (var c = 0; c < 3; c++) { var val = 255 - (255 - d[o2 + c] * f) * ct; d[o2 + c] = val < 0 ? 0 : val > 255 ? 255 : val; }
         }
       }
     }
@@ -1519,7 +1638,7 @@
           for (var q = 0; q < n; q++) {
             var v = res.ans[si][q] == null ? '' : res.ans[si][q], kv = key && key[si] ? key[si][q] : null;
             var ok = kv != null && kv !== '' && Report.shortEq(v, kv), sus = res.sus && res.sus['s' + si + '_' + q];
-            h += '<label class="tl' + (sus ? ' sus' : (v === '' ? '' : (kv != null && kv !== '' ? (ok ? ' ok' : ' bad') : ''))) + '"><i>' + (q + 1) + '</i><input data-si="' + si + '" data-q="' + q + '" value="' + esc(v) + '" inputmode="decimal" autocomplete="off"></label>';
+            h += '<label class="tl' + (sus ? ' sus' : (v === '' ? '' : (kv != null && kv !== '' ? (ok ? ' ok' : ' bad') : ''))) + '"><i>' + (q + 1) + '</i><input data-si="' + si + '" data-q="' + q + '" value="' + esc(v) + '" inputmode="decimal" autocomplete="off"><small class="tlk">' + (kv != null && kv !== '' ? 'ĐA ' + esc(String(kv).split(/[|;]/)[0]) : '&nbsp;') + '</small></label>';
           }
           return h;
         }).join('');

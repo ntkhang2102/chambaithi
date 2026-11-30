@@ -15,12 +15,13 @@
 - **Cấu trúc đề linh hoạt:** chọn số câu dùng cho từng phần (Lý/Hoá/Sinh 18–4–6, Toán 12–4–6, Ngoại ngữ 40 câu, hoặc tuỳ chỉnh) và điểm từng phần.
 - **Nhiều mã đề, quy về đề gốc:** mỗi mã đề có đáp án riêng. Nhập thứ tự câu so với đề gốc (dán được nguyên hàng từ sheet MADE), app có thể **tự sinh đáp án các mã đề từ đề gốc** và cảnh báo khi thứ tự câu không khớp đáp án.
 - **Nhiều lớp trong một bài kiểm tra** (ví dụ cả khối 12). Mục **Lớp** có nút *Tải file mẫu* (CSV hoặc Excel, cột STT, SBD, HỌ, TÊN, LỚP) và *Tải lên danh sách*. Một file có thể chứa nhiều lớp – app tự tạo lớp theo cột LỚP.
-- **Đồng bộ tài khoản:** đăng ký / đăng nhập bằng tên đăng nhập + mật khẩu (hoặc Google). Dùng cùng tài khoản trên nhiều điện thoại và máy tính thì lớp, đáp án, bài đã chấm tự đồng bộ; nút ↻ trên thanh tiêu đề để đồng bộ ngay.
+- **Đồng bộ tài khoản:** đăng ký / đăng nhập bằng tên đăng nhập + mật khẩu (hoặc Google). Đăng nhập trên máy mới: dữ liệu cũ trên máy được thay bằng dữ liệu của tài khoản; mở app hoặc quay lại app là tự đồng bộ. Dùng cùng tài khoản trên nhiều điện thoại và máy tính thì lớp, đáp án, bài đã chấm tự đồng bộ; nút ↻ trên thanh tiêu đề để đồng bộ ngay.
 
 ## Xem kết quả ngay trên điện thoại
 
 - Tab **Thống kê** có các mục *Tổng quan*, *Bảng điểm* (giống sheet E6), *Cả khối*, *Xếp hạng lớp* và *Câu sai*, xem trực tiếp trong app. Bảng vuốt ngang được, cột tên luôn hiện.
 - Nút **Lưu ảnh / Chia sẻ** xuất bảng thành ảnh PNG để gửi Zalo/Messenger.
+- **Xem lại từng bài**: tab *Kết quả* → bấm vào học sinh hoặc *Xem lại từng bài*: ảnh phiếu đã nắn thẳng, chạm ô để sửa Phần I/II, sửa Phần III (có đáp án bên dưới), bấm ‹ › hoặc vuốt ngang để chuyển bài.
 - Mỗi bài chấm bằng camera được lưu kèm **ảnh phiếu đã đánh dấu** (xanh lá: đúng, đỏ: sai, xanh dương: đáp án đúng). Bấm vào học sinh ở tab *Kết quả* để xem lại.
 
 ## Kết quả xuất ra
