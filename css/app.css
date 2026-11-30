@@ -170,3 +170,11 @@ table.xt tr.xhead td.xstick { z-index: 4; }
 .rs-img { margin-top: 8px; text-align: center; }
 .rs-img canvas { max-width: 100%; max-height: 40vh; border-radius: 6px; border: 1px solid var(--bd); }
 .rs-img.zoom canvas { max-height: none; width: 100%; }
+
+/* Cố định kích thước như app điện thoại: không phóng to khi chạm ô nhập (iPhone phóng to nếu chữ < 16px), không co giãn */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+html, body { overscroll-behavior: none; touch-action: manipulation; }
+body { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
+input, select, textarea, .in, .in.sm, .rp-tl .tl input { font-size: 16px !important; }
+button, .btn, .chip, .bottomnav a, .scan-btn { -webkit-user-select: none; user-select: none; }
+.topbar { height: calc(54px + env(safe-area-inset-top)); padding-top: env(safe-area-inset-top); }

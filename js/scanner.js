@@ -282,6 +282,20 @@
     return Math.max(0, Math.min(1, 1 - v / w));
   }
 
+  // Độ đậm so với nền giấy NGAY QUANH ô (vòng ngoài ô): không bị ảnh hưởng khi ánh sáng chỗ sáng chỗ tối
+  var RING2 = (function () { var o = []; for (var i = 0; i < 24; i++) o.push([Math.cos(i * Math.PI / 12), Math.sin(i * Math.PI / 12)]); return o; })();
+  function localDark(img, wm, map, x, y, r) {
+    var s = 0;
+    for (var k = 0; k < OFF.length; k++) { var p = map(x + OFF[k][0] * r * 0.58, y + OFF[k][1] * r * 0.58); s += bil(img, p[0], p[1]); }
+    var v = s / OFF.length, ring = [];
+    for (var j = 0; j < RING2.length; j++) { var q = map(x + RING2[j][0] * r * 1.55, y + RING2[j][1] * r * 1.55); ring.push(bil(img, q[0], q[1])); }
+    ring.sort(function (a, b) { return a - b; });
+    var lw = ring[Math.floor(ring.length * 0.7)], c = map(x, y), gw = wm(c[0], c[1]);
+    // nền cục bộ không được tối hơn nhiều so với nền chung (tránh lấy nhầm ô bên cạnh đã tô)
+    lw = Math.max(lw, gw * 0.55);
+    return Math.max(0, Math.min(1, 1 - v / lw));
+  }
+
   // ---------- Nắn cục bộ theo vòng tròn in sẵn ----------
   var RING = (function () { var o = []; for (var i = 0; i < 20; i++) o.push([Math.cos(i * Math.PI / 10), Math.sin(i * Math.PI / 10)]); return o; })();
   function ringScore(img, map, g, dx, dy) {
@@ -308,10 +322,10 @@
   }
 
   // ---------- Đọc phiếu ----------
-  function pick(items, thr) {
+  function pick(items, thr, rel) {
     var m = 0; items.forEach(function (it) { if (it.f > m) m = it.f; });
     if (m < thr) return { v: null };
-    var sel = items.filter(function (it) { return it.f >= Math.max(thr, m * 0.6); });
+    var sel = items.filter(function (it) { return it.f >= Math.max(thr, m * (rel || 0.6)); });
     sel.forEach(function (it) { it.b.on = true; });
     return { v: sel.map(function (it) { return it.b.v != null ? it.b.v : it.b.o; }).join('') };
   }
@@ -347,7 +361,7 @@
       g.forEach(function (x) {
         var b = x.b, bx = b.x + off.dx, by = b.y + off.dy;
         var p = map(bx, by), e = map(bx + b.r, by);
-        x.d = darkness(img, wm, map, bx, by, b.r * 0.58); x.px = p[0]; x.py = p[1]; x.pr = Math.hypot(e[0] - p[0], e[1] - p[1]);
+        x.d = b.t === 'short' && !opts.noLocal ? localDark(img, wm, map, bx, by, b.r) : darkness(img, wm, map, bx, by, b.r * 0.58); x.px = p[0]; x.py = p[1]; x.pr = Math.hypot(e[0] - p[0], e[1] - p[1]);
       });
     });
     var ds = B.map(function (x) { return x.d; }).sort(function (a, b) { return a - b; });
@@ -362,7 +376,7 @@
       var ref = Math.min(loc, base + 0.5 * span);
       if (g.length < 3) ref = Math.min(ref, base + 0.15);
       g.forEach(function (x) { x.f = Math.max(0, (x.d - ref) / span); });
-      var r = pick(g.map(function (x) { return { f: x.f, b: x.b }; }), thr);
+      var r = pick(g.map(function (x) { return { f: x.f, b: x.b }; }), b0.t === 'short' ? thr + 0.04 : thr, b0.t === 'short' ? 0.72 : 0.6);
       g.forEach(function (x) { x.on = !!x.b.on; });
       if (b0.t === 'sbd') sbdCols[b0.col] = r.v;
       else if (b0.t === 'made') madeCols[b0.col] = r.v;

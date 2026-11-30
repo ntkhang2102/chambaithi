@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.5.0';
+  var VERSION = '1.6.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -1339,9 +1339,9 @@
       if (!r.warp) return null;
       var map = Scanner.warpMapper(r.warp);
       var xs = [], ys = [];
-      T.bubbles.forEach(function (b) { xs.push(b.x - b.r, b.x + b.r); ys.push(b.y - b.r, b.y + b.r); });
-      T.corners.forEach(function (c) { xs.push(c[0]); ys.push(c[1]); });
-      var m = (T.cornerSize || 10) * 0.9;
+      var rmax = 0;
+      T.bubbles.forEach(function (b) { xs.push(b.x - b.r, b.x + b.r); ys.push(b.y - b.r, b.y + b.r); rmax = Math.max(rmax, b.r); });
+      var m = rmax * 2.2; // chỉ lấy vùng tô (kèm chút lề cho số câu)
       var x0 = Math.min.apply(null, xs) - m, x1 = Math.max.apply(null, xs) + m, y0 = Math.min.apply(null, ys) - m, y1 = Math.max.apply(null, ys) + m;
       var sc = Math.min(4, 1000 / Math.max(x1 - x0, y1 - y0));
       var W = Math.round((x1 - x0) * sc), Hh = Math.round((y1 - y0) * sc);
@@ -1363,8 +1363,33 @@
           dd[o] = sd[q]; dd[o + 1] = sd[q + 1]; dd[o + 2] = sd[q + 2]; dd[o + 3] = 255;
         }
       }
+      autoLevel(dd, W, Hh);
       oc.putImageData(od, 0, 0);
       return { cv: out, x0: x0, y0: y0, sc: sc };
+    }
+    // Cân sáng: đưa nền giấy về trắng đều (bù chỗ tối / chỗ chói), tăng tương phản vết tô
+    function autoLevel(d, W, H) {
+      var cs = 28, nx = Math.ceil(W / cs), ny = Math.ceil(H / cs), v = new Float32Array(nx * ny), hist = new Uint32Array(256), cx, cy, x, y;
+      for (cy = 0; cy < ny; cy++) for (cx = 0; cx < nx; cx++) {
+        hist.fill(0); var n = 0;
+        for (y = cy * cs; y < Math.min(H, cy * cs + cs); y += 2) for (x = cx * cs; x < Math.min(W, cx * cs + cs); x += 2) { var o = (y * W + x) * 4; hist[(d[o] * 0.3 + d[o + 1] * 0.59 + d[o + 2] * 0.11) | 0]++; n++; }
+        var t = n * 0.8, a = 0, k = 0; for (k = 0; k < 256; k++) { a += hist[k]; if (a >= t) break; }
+        v[cy * nx + cx] = k;
+      }
+      var m = new Float32Array(nx * ny);
+      for (cy = 0; cy < ny; cy++) for (cx = 0; cx < nx; cx++) {
+        var mx = 0; for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) { var xx = cx + dx, yy = cy + dy; if (xx >= 0 && yy >= 0 && xx < nx && yy < ny) mx = Math.max(mx, v[yy * nx + xx]); }
+        m[cy * nx + cx] = Math.max(50, mx);
+      }
+      for (y = 0; y < H; y++) {
+        var fy = Math.min(ny - 1, Math.max(0, y / cs - 0.5)), y0 = fy | 0, y1 = Math.min(ny - 1, y0 + 1), ay = fy - y0;
+        for (x = 0; x < W; x++) {
+          var fx = Math.min(nx - 1, Math.max(0, x / cs - 0.5)), x0 = fx | 0, x1 = Math.min(nx - 1, x0 + 1), ax = fx - x0;
+          var w = (m[y0 * nx + x0] * (1 - ax) + m[y0 * nx + x1] * ax) * (1 - ay) + (m[y1 * nx + x0] * (1 - ax) + m[y1 * nx + x1] * ax) * ay;
+          var f = 250 / w, o2 = (y * W + x) * 4;
+          for (var c = 0; c < 3; c++) { var val = d[o2 + c] * f; val = val > 250 ? 255 : 255 - (255 - val) * 1.15; d[o2 + c] = val < 0 ? 0 : val; }
+        }
+      }
     }
     function bubbleOn(res, b, m) {
       var a = res.ans[b.s];
@@ -1695,6 +1720,11 @@
     window.addEventListener('hashchange', function () { syncRenderPending = false; });
     document.addEventListener('focusout', function () { if (syncRenderPending && $('#scanner').hidden && $('#modal').hidden) { syncRenderPending = false; setTimeout(render, 50); } });
   }
+
+  // iPhone bỏ qua user-scalable=no trong Safari: chặn co giãn bằng 2 ngón và chạm đúp để phóng to
+  ['gesturestart', 'gesturechange', 'gestureend'].forEach(function (ev) { document.addEventListener(ev, function (e) { e.preventDefault(); }, { passive: false }); });
+  var lastTouch = 0;
+  document.addEventListener('touchend', function (e) { var now = Date.now(); if (now - lastTouch < 300 && !/INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) e.preventDefault(); lastTouch = now; }, { passive: false });
 
   // ---------- Khởi động ----------
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
