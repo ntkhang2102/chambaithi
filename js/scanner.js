@@ -386,7 +386,7 @@
         return str || null;
       });
     });
-    out.marks = B.map(function (x) { return { x: x.px, y: x.py, r: x.pr, on: x.on, b: x.b }; });
+    out.marks = B.map(function (x) { return { x: x.px, y: x.py, r: x.pr, on: x.on, f: Math.round((x.f || 0) * 1000) / 1000, b: x.b }; });
     out.quality = { base: base, black: bref, extras: det.found + '/' + T.extras.length };
     return out;
   }
@@ -406,6 +406,8 @@
     var k = med.s;
     r.marks.forEach(function (m) { m.x *= k; m.y *= k; m.r *= k; });
     r.corners = det.corners.map(function (p) { return [p[0] * k, p[1] * k]; });
+    // thông tin nắn phẳng (toạ độ mẫu → ảnh gốc), để vẽ lại phiếu thẳng như ZipGrade
+    r.warp = { H: det.H, k: k, cu: T.corners, res: (det.extras || []).map(function (e) { var p = applyH(det.H, e.u[0], e.u[1]); return { u: e.u, dx: e.p[0] - p[0], dy: e.p[1] - p[1] }; }) };
     r.ok = true;
     return r;
   }
@@ -417,7 +419,20 @@
     return det.corners.map(function (p) { return [p[0] * sm.s, p[1] * sm.s]; });
   }
 
-  var api = { _components: components, processImageData: processImageData, quickDetect: quickDetect, detect: detect, read: read, homography: homography, applyH: applyH, grayFromRGBA: grayFromRGBA, downscale: downscale };
+  // Hàm đổi toạ độ mẫu → toạ độ ảnh gốc từ r.warp (giống makeMapper)
+  function warpMapper(w) {
+    return function (x, y) {
+      var p = applyH(w.H, x, y);
+      if (w.res.length) {
+        var sw = 0, sx = 0, sy = 0, i, d2, wt;
+        for (i = 0; i < w.res.length; i++) { d2 = Math.pow(w.res[i].u[0] - x, 2) + Math.pow(w.res[i].u[1] - y, 2) + 1; wt = 1 / (d2 * d2); sw += wt; sx += wt * w.res[i].dx; sy += wt * w.res[i].dy; }
+        for (i = 0; i < w.cu.length; i++) { d2 = Math.pow(w.cu[i][0] - x, 2) + Math.pow(w.cu[i][1] - y, 2) + 1; sw += 1 / (d2 * d2); }
+        p[0] += sx / sw; p[1] += sy / sw;
+      }
+      return [p[0] * w.k, p[1] * w.k];
+    };
+  }
+  var api = { warpMapper: warpMapper, _components: components, processImageData: processImageData, quickDetect: quickDetect, detect: detect, read: read, homography: homography, applyH: applyH, grayFromRGBA: grayFromRGBA, downscale: downscale };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Scanner = api;
 })(this);
