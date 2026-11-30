@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.4.1';
+  var VERSION = '1.5.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
