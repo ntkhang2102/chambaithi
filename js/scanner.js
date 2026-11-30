@@ -1,0 +1,423 @@
+/* Bộ quét phiếu: tìm 4 ô vuông góc + ô phụ, nắn phối cảnh, đọc ô tô.
+   Dùng được cho mọi mẫu trong templates.js. Không cần thư viện ngoài. */
+(function (root) {
+  'use strict';
+
+  // ---------- Ảnh xám ----------
+  function grayFromRGBA(data, w, h, channel) {
+    var g = new Uint8Array(w * h), i, j;
+    if (channel === 'red') for (i = 0, j = 0; j < g.length; i += 4, j++) g[j] = data[i];
+    else for (i = 0, j = 0; j < g.length; i += 4, j++) g[j] = (data[i] * 77 + data[i + 1] * 150 + data[i + 2] * 29) >> 8;
+    return { g: g, w: w, h: h };
+  }
+  function downscale(img, maxSide) {
+    var s = Math.max(img.w, img.h) / maxSide;
+    if (s <= 1) return { g: img.g, w: img.w, h: img.h, s: 1 };
+    var w = Math.round(img.w / s), h = Math.round(img.h / s), g = new Uint8Array(w * h);
+    var k = Math.max(1, Math.floor(s));
+    for (var y = 0; y < h; y++) {
+      var sy = Math.min(img.h - k, Math.floor(y * s));
+      for (var x = 0; x < w; x++) {
+        var sx = Math.min(img.w - k, Math.floor(x * s)), sum = 0;
+        for (var dy = 0; dy < k; dy++) { var row = (sy + dy) * img.w + sx; for (var dx = 0; dx < k; dx++) sum += img.g[row + dx]; }
+        g[y * w + x] = sum / (k * k);
+      }
+    }
+    return { g: g, w: w, h: h, s: img.w / w };
+  }
+
+  // ---------- Nhị phân hoá thích nghi + tìm thành phần liên thông ----------
+  function components(img) {
+    var w = img.w, h = img.h, g = img.g;
+    var I = new Float64Array((w + 1) * (h + 1));
+    for (var y = 0; y < h; y++) {
+      var rs = 0;
+      for (var x = 0; x < w; x++) { rs += g[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + rs; }
+    }
+    var win = Math.max(15, Math.round(Math.max(w, h) / 14)), hw = win >> 1;
+    var bin = new Uint8Array(w * h);
+    for (y = 0; y < h; y++) {
+      var y0 = Math.max(0, y - hw), y1 = Math.min(h, y + hw + 1);
+      for (x = 0; x < w; x++) {
+        var x0 = Math.max(0, x - hw), x1 = Math.min(w, x + hw + 1);
+        var area = (y1 - y0) * (x1 - x0);
+        var sum = I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0];
+        var v = g[y * w + x];
+        if (v * area < sum * 0.78 && v < 170) bin[y * w + x] = 1;
+      }
+    }
+    var lab = new Int32Array(w * h), comps = [], stack = new Int32Array(w * h), pix = new Int32Array(w * h), id = 0;
+    for (var p = 0; p < w * h; p++) {
+      if (!bin[p] || lab[p]) continue;
+      id++;
+      var sp = 0, n = 0, sx = 0, sy = 0, minx = w, maxx = 0, miny = h, maxy = 0, np = 0;
+      stack[sp++] = p; lab[p] = id;
+      while (sp) {
+        var q = stack[--sp], qx = q % w, qy = (q - qx) / w;
+        n++; sx += qx; sy += qy; pix[np++] = q;
+        if (qx < minx) minx = qx; if (qx > maxx) maxx = qx; if (qy < miny) miny = qy; if (qy > maxy) maxy = qy;
+        if (qx > 0 && bin[q - 1] && !lab[q - 1]) { lab[q - 1] = id; stack[sp++] = q - 1; }
+        if (qx < w - 1 && bin[q + 1] && !lab[q + 1]) { lab[q + 1] = id; stack[sp++] = q + 1; }
+        if (qy > 0 && bin[q - w] && !lab[q - w]) { lab[q - w] = id; stack[sp++] = q - w; }
+        if (qy < h - 1 && bin[q + w] && !lab[q + w]) { lab[q + w] = id; stack[sp++] = q + w; }
+      }
+      if (n < 6) continue;
+      var bw = maxx - minx + 1, bh = maxy - miny + 1;
+      var cx = sx / n, cy = sy / n;
+      var asp = bw / bh, fill = n / (bw * bh);
+      var solid = lab[Math.round(cy) * w + Math.round(cx)] === id;
+      if (asp > 0.45 && asp < 2.2 && fill > 0.45 && solid && n < w * h * 0.02) {
+        var mr = 0;
+        for (var t = 0; t < np; t++) { var px = pix[t] % w, py = (pix[t] - px) / w, d2 = (px - cx) * (px - cx) + (py - cy) * (py - cy); if (d2 > mr) mr = d2; }
+        var sq = (Math.sqrt(mr) + 0.5) / Math.sqrt(n);   // vuông ≈ 0.71, tròn ≈ 0.56
+        comps.push({ x: cx, y: cy, a: n, bw: bw, bh: bh, fill: fill, sq: sq });
+      }
+    }
+    return comps;
+  }
+
+  // ---------- Đại số ----------
+  function solve(A, b) {
+    var n = b.length, M = A.map(function (r, i) { return r.concat([b[i]]); });
+    for (var c = 0; c < n; c++) {
+      var piv = c;
+      for (var r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+      if (Math.abs(M[piv][c]) < 1e-12) return null;
+      var t = M[c]; M[c] = M[piv]; M[piv] = t;
+      for (r = 0; r < n; r++) {
+        if (r === c) continue;
+        var f = M[r][c] / M[c][c];
+        for (var k = c; k <= n; k++) M[r][k] -= f * M[c][k];
+      }
+    }
+    return M.map(function (r, i) { return r[n] / r[i]; });
+  }
+  function homography(src, dst) {
+    var A = [], b = [];
+    for (var i = 0; i < 4; i++) {
+      var x = src[i][0], y = src[i][1], u = dst[i][0], v = dst[i][1];
+      A.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); b.push(u);
+      A.push([0, 0, 0, x, y, 1, -v * x, -v * y]); b.push(v);
+    }
+    var h = solve(A, b);
+    if (!h) return null;
+    h.push(1);
+    return h;
+  }
+  function applyH(H, x, y) {
+    var d = H[6] * x + H[7] * y + 1;
+    return [(H[0] * x + H[1] * y + H[2]) / d, (H[3] * x + H[4] * y + H[5]) / d];
+  }
+  function dist(a, b) { return Math.hypot(a[0] - b[0], a[1] - b[1]); }
+  function cross(o, a, b) { return (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]); }
+
+  // ---------- Lưới tra cứu nhanh các thành phần ----------
+  function buildIndex(comps, cell) {
+    var idx = {};
+    comps.forEach(function (c) {
+      var k = Math.floor(c.x / cell) + ',' + Math.floor(c.y / cell);
+      (idx[k] = idx[k] || []).push(c);
+    });
+    return {
+      near: function (x, y, R, fn) {
+        var gx0 = Math.floor((x - R) / cell), gx1 = Math.floor((x + R) / cell), gy0 = Math.floor((y - R) / cell), gy1 = Math.floor((y + R) / cell);
+        var best = null, bd = R;
+        for (var gx = gx0; gx <= gx1; gx++) for (var gy = gy0; gy <= gy1; gy++) {
+          var arr = idx[gx + ',' + gy]; if (!arr) continue;
+          for (var i = 0; i < arr.length; i++) {
+            var c = arr[i], d = Math.hypot(c.x - x, c.y - y);
+            if (d < bd && fn(c)) { bd = d; best = c; }
+          }
+        }
+        return best;
+      }
+    };
+  }
+
+  // ---------- Tìm phiếu ----------
+  function detect(img, T) {
+    var comps = components(img);
+    if (comps.length < 4) return null;
+    var idx = buildIndex(comps, 24);
+    var C = T.corners, cs = T.cornerSize;
+    var uW = (dist(C[0], C[1]) + dist(C[3], C[2])) / 2, uH = (dist(C[0], C[3]) + dist(C[1], C[2])) / 2;
+    var minA = 25, maxA = img.w * img.h * 0.012;
+    var pool = comps.filter(function (c) { return c.a >= minA && c.a <= maxA && c.fill > 0.55 && c.sq > 0.625; });
+    if (pool.length < 4) return null;
+    // Ứng viên góc: các khối lớn nhất + các khối nằm ngoài cùng theo 4 hướng chéo
+    var big = pool.slice().sort(function (a, b) { return b.a - a.a; });
+    var aRef = big[Math.min(big.length - 1, 3)].a * 0.2;
+    var pool2 = pool.filter(function (c) { return c.a >= aRef; });
+    var pick = {};
+    big.slice(0, 8).forEach(function (c) { pick[pool.indexOf(c)] = c; });
+    [[1, 1], [1, -1], [-1, 1], [-1, -1]].forEach(function (dv) {
+      pool2.slice().sort(function (a, b) { return (dv[0] * b.x + dv[1] * b.y) - (dv[0] * a.x + dv[1] * a.y); })
+        .slice(0, 7).forEach(function (c) { pick[pool.indexOf(c)] = c; });
+    });
+    var cand = Object.keys(pick).map(function (k) { return pick[k]; });
+    if (typeof DBG !== 'undefined') global.NC = cand.map(function (c) { return [Math.round(c.x), Math.round(c.y), c.a]; });
+    if (cand.length < 4) return null;
+    var best = null, n = cand.length;
+    for (var a = 0; a < n; a++) for (var b = a + 1; b < n; b++) for (var c = b + 1; c < n; c++) for (var d = c + 1; d < n; d++) {
+      var q = [cand[a], cand[b], cand[c], cand[d]];
+      var amin = Math.min(q[0].a, q[1].a, q[2].a, q[3].a), amax = Math.max(q[0].a, q[1].a, q[2].a, q[3].a);
+      if (amax > amin * 3.2) continue;
+      var mx = (q[0].x + q[1].x + q[2].x + q[3].x) / 4, my = (q[0].y + q[1].y + q[2].y + q[3].y) / 4;
+      q.sort(function (u, v) { return Math.atan2(u.y - my, u.x - mx) - Math.atan2(v.y - my, v.x - mx); });
+      var P = q.map(function (u) { return [u.x, u.y]; });
+      var ok = true, sgn = 0;
+      for (var i = 0; i < 4; i++) {
+        var cr = cross(P[i], P[(i + 1) % 4], P[(i + 2) % 4]);
+        if (sgn === 0) sgn = Math.sign(cr); else if (Math.sign(cr) !== sgn) { ok = false; break; }
+      }
+      if (!ok) continue;
+      var qa = Math.abs(cross(P[0], P[1], P[2]) + cross(P[0], P[2], P[3])) / 2;
+      if (qa < img.w * img.h * 0.12) continue;
+      var sides = [dist(P[0], P[1]), dist(P[1], P[2]), dist(P[2], P[3]), dist(P[3], P[0])];
+      if (Math.min.apply(null, sides) < 0.3 * Math.max.apply(null, sides)) continue;
+      if (Math.min(sides[0], sides[2]) < 0.6 * Math.max(sides[0], sides[2]) || Math.min(sides[1], sides[3]) < 0.6 * Math.max(sides[1], sides[3])) continue;
+      for (var rot = 0; rot < 4; rot++) {
+        var R = [P[rot], P[(rot + 1) % 4], P[(rot + 2) % 4], P[(rot + 3) % 4]];
+        var pw = (dist(R[0], R[1]) + dist(R[3], R[2])) / 2, ph = (dist(R[0], R[3]) + dist(R[1], R[2])) / 2;
+        var ratio = (pw / ph) / (uW / uH);
+        if (ratio < 0.6 || ratio > 1.65) continue;
+        var H = homography(C, R);
+        if (!H) continue;
+        var scale = Math.sqrt(qa / (uW * uH));
+        var cmA = Math.pow(cs * scale, 2);
+        var cornerOk = q.every(function (u) { return u.a > cmA * 0.3 && u.a < cmA * 2.6; });
+        if (!cornerOk) continue;
+        var foundList = matchExtras(T, H, idx, scale, null);
+        if (foundList.length >= 2) {
+          var more = matchExtras(T, H, idx, scale, makeMapper({ H: H, extras: foundList, cornersU: C }));
+          if (more.length > foundList.length) foundList = more;
+        }
+        var found = foundList.length;
+        var score = found + qa / (img.w * img.h);
+        if (typeof DBG !== 'undefined') DBG.push({ score: score, R: R });
+        if (!best || score > best.score) best = { score: score, found: found, corners: R, H: H, extras: foundList, scale: scale };
+      }
+    }
+    if (!best) return null;
+    best.cornersU = C;
+    var need = Math.min(2, T.extras.length);
+    if (best.found < need) return null;
+    return best;
+  }
+
+  function matchExtras(T, H, idx, scale, mapper) {
+    var list = [];
+    T.extras.forEach(function (e) {
+      var p = mapper ? mapper(e[0], e[1]) : applyH(H, e[0], e[1]), s = e[2] * scale, ea = s * s;
+      var m = idx.near(p[0], p[1], Math.max(5, s * (mapper ? 1.2 : 1.8)), function (u) { return u.a > ea * 0.3 && u.a < ea * 2.6 && u.sq > 0.63; });
+      if (m) list.push({ u: [e[0], e[1]], p: [m.x, m.y] });
+    });
+    return list;
+  }
+
+  // Ánh xạ toạ độ mẫu -> ảnh, có bù cong giấy theo các ô phụ tìm được
+  function makeMapper(det, mul) {
+    mul = mul || 1;
+    var H = det.H, res = [];
+    det.extras.forEach(function (e) {
+      var p = applyH(H, e.u[0], e.u[1]);
+      res.push({ u: e.u, dx: e.p[0] - p[0], dy: e.p[1] - p[1] });
+    });
+    return function (x, y) {
+      var p = applyH(H, x, y);
+      if (res.length) {
+        var sw = 0, sx = 0, sy = 0;
+        for (var i = 0; i < res.length; i++) {
+          var d2 = Math.pow(res[i].u[0] - x, 2) + Math.pow(res[i].u[1] - y, 2) + 1;
+          var w = 1 / (d2 * d2);
+          sw += w; sx += w * res[i].dx; sy += w * res[i].dy;
+        }
+        // trọng số của 4 góc (sai lệch 0)
+        det.cornersU.forEach(function (c) {
+          var d2 = Math.pow(c[0] - x, 2) + Math.pow(c[1] - y, 2) + 1;
+          sw += 1 / (d2 * d2);
+        });
+        p[0] += sx / sw; p[1] += sy / sw;
+      }
+      return [p[0] * mul, p[1] * mul];
+    };
+  }
+
+  // ---------- Bản đồ độ sáng nền giấy ----------
+  function whiteMap(img) {
+    var cs = Math.max(10, Math.round(Math.max(img.w, img.h) / 36));
+    var nx = Math.ceil(img.w / cs), ny = Math.ceil(img.h / cs), v = new Float32Array(nx * ny), hist = new Uint32Array(256);
+    for (var cy = 0; cy < ny; cy++) for (var cx = 0; cx < nx; cx++) {
+      hist.fill(0); var cnt = 0;
+      for (var y = cy * cs; y < Math.min(img.h, (cy + 1) * cs); y += 2) for (var x = cx * cs; x < Math.min(img.w, (cx + 1) * cs); x += 2) { hist[img.g[y * img.w + x]]++; cnt++; }
+      var target = cnt * 0.85, acc = 0, k = 0;
+      for (k = 0; k < 256; k++) { acc += hist[k]; if (acc >= target) break; }
+      v[cy * nx + cx] = k;
+    }
+    var m = new Float32Array(nx * ny);
+    for (cy = 0; cy < ny; cy++) for (cx = 0; cx < nx; cx++) {
+      var mx = 0;
+      for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
+        var xx = cx + dx, yy = cy + dy;
+        if (xx >= 0 && yy >= 0 && xx < nx && yy < ny) mx = Math.max(mx, v[yy * nx + xx]);
+      }
+      m[cy * nx + cx] = Math.max(40, mx);
+    }
+    return function (x, y) {
+      var fx = Math.min(nx - 1, Math.max(0, x / cs - 0.5)), fy = Math.min(ny - 1, Math.max(0, y / cs - 0.5));
+      var x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(nx - 1, x0 + 1), y1 = Math.min(ny - 1, y0 + 1), ax = fx - x0, ay = fy - y0;
+      return (m[y0 * nx + x0] * (1 - ax) + m[y0 * nx + x1] * ax) * (1 - ay) + (m[y1 * nx + x0] * (1 - ax) + m[y1 * nx + x1] * ax) * ay;
+    };
+  }
+  function bil(img, x, y) {
+    if (x < 0 || y < 0 || x >= img.w - 1 || y >= img.h - 1) return 255;
+    var x0 = x | 0, y0 = y | 0, ax = x - x0, ay = y - y0, i = y0 * img.w + x0, g = img.g;
+    return (g[i] * (1 - ax) + g[i + 1] * ax) * (1 - ay) + (g[i + img.w] * (1 - ax) + g[i + img.w + 1] * ax) * ay;
+  }
+  var OFF = (function () { var o = []; for (var i = -3; i <= 3; i++) for (var j = -3; j <= 3; j++) if (i * i + j * j <= 9.5) o.push([i / 3, j / 3]); return o; })();
+  function darkness(img, wm, map, x, y, r) {
+    var s = 0, c = map(x, y);
+    for (var k = 0; k < OFF.length; k++) { var p = map(x + OFF[k][0] * r, y + OFF[k][1] * r); s += bil(img, p[0], p[1]); }
+    var v = s / OFF.length, w = wm(c[0], c[1]);
+    return Math.max(0, Math.min(1, 1 - v / w));
+  }
+
+  // ---------- Nắn cục bộ theo vòng tròn in sẵn ----------
+  var RING = (function () { var o = []; for (var i = 0; i < 20; i++) o.push([Math.cos(i * Math.PI / 10), Math.sin(i * Math.PI / 10)]); return o; })();
+  function ringScore(img, map, g, dx, dy) {
+    var s = 0, n = 0;
+    for (var i = 0; i < g.length; i++) {
+      var b = g[i].b;
+      for (var k = 0; k < RING.length; k++) {
+        var p = map(b.x + dx + RING[k][0] * b.r, b.y + dy + RING[k][1] * b.r);
+        s += bil(img, p[0], p[1]); n++;
+      }
+    }
+    return 255 - s / n;
+  }
+  function refineGroup(img, map, g) {
+    var r = g[0].b.r, s0 = ringScore(img, map, g, 0, 0), best = { s: s0, dx: 0, dy: 0 };
+    var st = r * 0.15;
+    for (var iy = -4; iy <= 4; iy++) for (var ix = -4; ix <= 4; ix++) {
+      if (!ix && !iy) continue;
+      var sc = ringScore(img, map, g, ix * st, iy * st);
+      if (sc > best.s) best = { s: sc, dx: ix * st, dy: iy * st };
+    }
+    if (best.s - s0 > Math.max(2, 0.08 * s0)) return best;
+    return { dx: 0, dy: 0 };
+  }
+
+  // ---------- Đọc phiếu ----------
+  function pick(items, thr) {
+    var m = 0; items.forEach(function (it) { if (it.f > m) m = it.f; });
+    if (m < thr) return { v: null };
+    var sel = items.filter(function (it) { return it.f >= Math.max(thr, m * 0.6); });
+    sel.forEach(function (it) { it.b.on = true; });
+    return { v: sel.map(function (it) { return it.b.v != null ? it.b.v : it.b.o; }).join('') };
+  }
+
+  function read(img, det, T, opts) {
+    opts = opts || {};
+    var thr = opts.thr || 0.33;
+    var map = makeMapper(det, 1);
+    var wm = whiteMap(img);
+    var cs = T.cornerSize;
+    var bref = 0;
+    T.corners.forEach(function (c) { bref += darkness(img, wm, map, c[0], c[1], cs * 0.28); });
+    bref /= 4;
+    var groups = {}, B = [];
+    T.bubbles.forEach(function (b0) {
+      var b = Object.assign({}, b0), k;
+      if (b.t === 'sbd' || b.t === 'made') k = b.t + '|' + b.col;
+      else if (b.t === 'mcq') k = 'm|' + b.s + '|' + b.q;
+      else if (b.t === 'tf') k = 't|' + b.s + '|' + b.q + '|' + b.sub;
+      else k = 's|' + b.s + '|' + b.q + '|' + b.col;
+      var x = { b: b, on: false };
+      (groups[k] = groups[k] || []).push(x); B.push(x);
+    });
+    var ringImg = opts.ringImg || img;
+    var qGroups = {};
+    Object.keys(groups).forEach(function (k) { if (k[0] === 't') { var qk = k.replace(/\|\d+$/, ''); (qGroups[qk] = qGroups[qk] || []).push.apply(qGroups[qk] = qGroups[qk] || [], groups[k]); } });
+    var qOff = {};
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k], off;
+      if (opts.noRefine) off = { dx: 0, dy: 0 };
+      else if (k[0] === 't') { var qk = k.replace(/\|\d+$/, ''); off = qOff[qk] || (qOff[qk] = refineGroup(ringImg, map, qGroups[qk])); }
+      else off = refineGroup(ringImg, map, g);
+      g.forEach(function (x) {
+        var b = x.b, bx = b.x + off.dx, by = b.y + off.dy;
+        var p = map(bx, by), e = map(bx + b.r, by);
+        x.d = darkness(img, wm, map, bx, by, b.r * 0.58); x.px = p[0]; x.py = p[1]; x.pr = Math.hypot(e[0] - p[0], e[1] - p[1]);
+      });
+    });
+    var ds = B.map(function (x) { return x.d; }).sort(function (a, b) { return a - b; });
+    var base = ds[Math.floor(ds.length * 0.4)] || 0;
+    var span = Math.max(0.2, bref - base);
+    var out = { sbd: '', made: '', ans: T.sections.map(function (s) { var a = []; for (var i = 0; i < s.n; i++) a.push(s.type === 'tf' ? [null, null, null, null] : (s.type === 'short' ? ['', '', '', ''] : null)); return a; }) };
+    var sbdCols = [], madeCols = [];
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k], b0 = g[0].b;
+      // nền cục bộ = ô sáng nhất trong nhóm (bù bóng đổ), không vượt quá mức nền chung quá nhiều
+      var loc = Math.min.apply(null, g.map(function (x) { return x.d; }));
+      var ref = Math.min(loc, base + 0.5 * span);
+      if (g.length < 3) ref = Math.min(ref, base + 0.15);
+      g.forEach(function (x) { x.f = Math.max(0, (x.d - ref) / span); });
+      var r = pick(g.map(function (x) { return { f: x.f, b: x.b }; }), thr);
+      g.forEach(function (x) { x.on = !!x.b.on; });
+      if (b0.t === 'sbd') sbdCols[b0.col] = r.v;
+      else if (b0.t === 'made') madeCols[b0.col] = r.v;
+      else if (b0.t === 'mcq') out.ans[b0.s][b0.q] = r.v;
+      else if (b0.t === 'tf') out.ans[b0.s][b0.q][b0.sub] = r.v;
+      else out.ans[b0.s][b0.q][b0.col] = r.v == null ? '' : r.v;
+    });
+    function idStr(cols, n) {
+      var s = '';
+      for (var i = 0; i < n; i++) { var v = cols[i]; s += v == null ? '' : (v.length > 1 ? '?' : v); }
+      return s;
+    }
+    out.sbd = idStr(sbdCols, T.sbd.cols);
+    out.made = idStr(madeCols, T.made.cols);
+    // trả lời ngắn: ghép các cột
+    T.sections.forEach(function (s, si) {
+      if (s.type !== 'short') return;
+      out.ans[si] = out.ans[si].map(function (cols) {
+        if (cols.some(function (c) { return c && c.length > 1; })) return '?';
+        var str = cols.join('');
+        return str || null;
+      });
+    });
+    out.marks = B.map(function (x) { return { x: x.px, y: x.py, r: x.pr, on: x.on, b: x.b }; });
+    out.quality = { base: base, black: bref, extras: det.found + '/' + T.extras.length };
+    return out;
+  }
+
+  // ---------- Quy trình đầy đủ từ canvas ----------
+  // src: HTMLCanvasElement | ImageData-like {data,width,height}
+  function processImageData(id, T, opts) {
+    opts = opts || {};
+    var full = grayFromRGBA(id.data, id.width, id.height, T.channel);
+    var med = downscale(full, opts.medSide || 1600);
+    var det = detect(med, T);
+    if (!det) return { ok: false, reason: 'Không tìm thấy đủ các ô vuông định vị của phiếu.' };
+    det.cornersU = T.corners;
+    var o2 = Object.assign({}, opts);
+    if (T.channel === 'red') o2.ringImg = downscale(grayFromRGBA(id.data, id.width, id.height, 'lum'), opts.medSide || 1600);
+    var r = read(med, det, T, o2);
+    var k = med.s;
+    r.marks.forEach(function (m) { m.x *= k; m.y *= k; m.r *= k; });
+    r.corners = det.corners.map(function (p) { return [p[0] * k, p[1] * k]; });
+    r.ok = true;
+    return r;
+  }
+  function quickDetect(id, T, side) {
+    var full = grayFromRGBA(id.data, id.width, id.height, T.channel);
+    var sm = downscale(full, side || 700);
+    var det = detect(sm, T);
+    if (!det) return null;
+    return det.corners.map(function (p) { return [p[0] * sm.s, p[1] * sm.s]; });
+  }
+
+  var api = { _components: components, processImageData: processImageData, quickDetect: quickDetect, detect: detect, read: read, homography: homography, applyH: applyH, grayFromRGBA: grayFromRGBA, downscale: downscale };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.Scanner = api;
+})(this);
