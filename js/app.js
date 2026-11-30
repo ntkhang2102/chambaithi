@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.11.1';
+  var VERSION = '1.11.2';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -1562,7 +1562,7 @@
     function loop() {
       clearTimeout(S.timer);
       if (!S.stream) return;
-      S.timer = setTimeout(tick, S.busy || !video.videoWidth ? 40 : 90);
+      S.timer = setTimeout(tick, S.busy || !video.videoWidth ? 40 : 120);
     }
     function tick() {
       // iPhone hay tự dừng video (khi mới mở, sau hộp thoại, khi chuyển ứng dụng): cho chạy lại, nếu không camera đứng hình / đen
@@ -1587,11 +1587,10 @@
         }
         S.clearN = 0;
         var dist = function (a, b) { return a.reduce(function (s, p, i) { return s + Math.hypot(p[0] - b[i][0], p[1] - b[i][1]); }, 0) / 4; };
-        // v1.9: sau khi lưu, chỉ chờ 0,5 giây rồi tự quét tiếp (không cần rút phiếu ra khỏi khung).
-        // Phiếu dịch chỗ rõ rệt → coi là phiếu mới, quét ngay. Còn đúng tờ cũ thì kết quả giống hệt → bỏ qua.
+        // Sau khi lưu: rút phiếu ra (mất 4 góc 3 khung liền) hoặc chờ 2 giây thì tự quét tờ mới (không cần rút phiếu).
+        // Nếu vẫn là đúng tờ vừa lưu (cùng SBD, mã đề, bài làm giống ≥ 90%) thì bỏ qua.
         if (S.waitClear) {
-          if (S.savedQuad && dist(cs, S.savedQuad) > Math.max(vw, vh) * 0.04) { S.waitClear = false; S.probe = false; }
-          else if (Date.now() - (S.waitT || 0) >= 500) { S.waitClear = false; S.probe = true; }
+          if (Date.now() - (S.waitT || 0) >= 2000) { S.waitClear = false; S.probe = true; } // lưu xong 2 giây thì tự quét tờ mới
         }
         // phiếu mới vừa đưa vào: ẩn bảng kết quả cũ để thấy rõ camera
         if (!S.waitClear && !S.probe && S.panel && !$('#scanResult').hidden) { $('#scanResult').hidden = true; $('#scanResult').innerHTML = ''; S.panel = null; }
@@ -1602,8 +1601,8 @@
         drawQuad(cs, S.waitClear ? '#f59e0b' : (S.stable >= 2 ? '#22c55e' : '#38bdf8'));
         if (S.waitClear) { $('#scanHint').textContent = 'Đã lưu. Đưa phiếu tiếp theo vào khung'; return loop(); }
         $('#scanHint').textContent = S.probe ? 'Đã lưu. Đang chờ phiếu tiếp theo…' : (S.stable >= 2 ? 'Giữ yên…' : 'Đã thấy phiếu');
-        // chỉ chụp khi đã thấy đủ 4 góc, đứng yên ≥ 3 khung hình liên tiếp và ≥ 0,3 giây
-        if (S.stable >= 3 && Date.now() - (S.seenT || 0) >= 300) captureVideo(); else loop();
+        // chỉ chụp khi đã thấy đủ 4 góc và đứng yên ≥ 0,5 giây (như v1.8: ≥ 3 khung hình liên tiếp)
+        if (S.stable >= 3 && Date.now() - (S.seenT || 0) >= 500) captureVideo(); else loop();
       });
     }
     // Đọc 3 khung hình liên tiếp rồi bỏ phiếu từng ô (giảm lỗi do rung tay, bóng, nhiễu ảnh)
@@ -1621,12 +1620,11 @@
       var outs = [];
       var p = readOne(frames[0]).then(function (o) { outs.push(o); });
       [1, 2].forEach(function () {
-        p = p.then(function () { if (!S.stream) return; return wait(60).then(function () { var f = grabFrame(); return readOne(f).then(function (o) { outs.push(o); }); }); });
+        p = p.then(function () { if (!S.stream) return; return wait(90).then(function () { var f = grabFrame(); return readOne(f).then(function (o) { outs.push(o); }); }); });
       });
       p.then(function () {
         S.busy = false;
         var ok = outs.filter(function (o) { return o.r && o.r.ok; });
-        if (ok.length < Math.min(2, outs.length)) ok = []; // phải đọc được ít nhất 2/3 khung hình mới chấm
         // Phần III: lấy độ đậm trung bình của từng ô qua các khung hình rồi mới đọc
         if (ok.length > 1) ok[0].r.marks.forEach(function (m, i) {
           if (m.b.t !== 'short') return;
@@ -1637,9 +1635,8 @@
         if (!ok.length) {
           S.showing = false;
           var o0 = outs[0] || {};
-          $('#scanHint').textContent = 'Chưa đọc rõ phiếu – giữ yên, đủ sáng, thấy rõ 4 ô đen';
-          if (o0.err) toast('Lỗi: ' + o0.err);
-          S.stable = 0; S.pauseUntil = Date.now() + 400; loop(); return;
+          toast(o0.err ? 'Lỗi: ' + o0.err : (o0.r && o0.r.reason) || 'Không đọc được phiếu');
+          S.stable = 0; loop(); return;
         }
         var best = vote(ok);
         var key = readKey(best.r);
