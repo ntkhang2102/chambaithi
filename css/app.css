@@ -92,6 +92,8 @@ table.tb tr.click:active { background: #f0fdfa; }
 .scan-stage { position: absolute; inset: 0; }
 .scan-stage video, .scan-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .scan-hint { position: absolute; left: 50%; top: 70px; transform: translateX(-50%); background: #0009; padding: 6px 12px; border-radius: 99px; font-size: 13px; text-align: center; max-width: 90%; }
+.scan-start { position: absolute; left: 50%; top: 45%; transform: translate(-50%, -50%); z-index: 2; }
+.scan-hint b { color: #fde68a; }
 .scan-top { position: absolute; top: 0; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 10px; padding-top: max(10px, env(safe-area-inset-top)); }
 .scan-info { flex: 1; text-align: center; text-shadow: 0 1px 3px #000; }
 .scan-info small { display: block; opacity: .85; }
@@ -142,3 +144,8 @@ table.xt td.x-n { border-color: transparent; }
 table.xt td.xstick { position: sticky; left: 0; z-index: 2; box-shadow: 2px 0 3px -1px #0002; }
 table.xt tr.xhead td { position: sticky; top: 0; z-index: 3; }
 table.xt tr.xhead td.xstick { z-index: 4; }
+
+#btnSync { font-size: 22px; }
+#btnSync.spin { animation: cbtspin 1s linear infinite; }
+#btnSync.err::after { content: ''; position: absolute; width: 8px; height: 8px; border-radius: 50%; background: #fbbf24; margin: -10px 0 0 10px; }
+@keyframes cbtspin { to { transform: rotate(360deg); } }

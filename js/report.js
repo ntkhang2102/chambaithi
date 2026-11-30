@@ -72,6 +72,20 @@
     out.max = maxScore(cfg);
     return out;
   }
+  // Xếp loại theo thang 10: Xuất sắc ≥ 9; Giỏi 8 – dưới 9; Khá 6,5 – dưới 8; TB 5 – dưới 6,5; Yếu dưới 5
+  var BANDS = [
+    { id: 'xs', name: 'Xuất sắc', short: 'XS', min: 9, range: 'từ 9' },
+    { id: 'g', name: 'Giỏi', short: 'G', min: 8, range: '8 – dưới 9' },
+    { id: 'k', name: 'Khá', short: 'K', min: 6.5, range: '6,5 – dưới 8' },
+    { id: 'tb', name: 'Trung bình', short: 'TB', min: 5, range: '5 – dưới 6,5' },
+    { id: 'y', name: 'Yếu', short: 'Y', min: -1, range: 'dưới 5' }
+  ];
+  function bandOf(score, maxS) {
+    var t = r2(score * 10 / (maxS || 10));
+    for (var i = 0; i < BANDS.length; i++) if (t >= BANDS[i].min) return i;
+    return BANDS.length - 1;
+  }
+  function bandCounts(scores, maxS) { var c = BANDS.map(function () { return 0; }); scores.forEach(function (s) { c[bandOf(s, maxS)]++; }); return c; }
   function maxScore(cfg) {
     return r2(cfg.reduce(function (s, c) { return s + c.n * (c.type === 'tf' ? (+(c.scale || [0, 0, 0, 1])[3] || 0) : (+c.points || 0)); }, 0));
   }
@@ -337,15 +351,14 @@
       cfg.forEach(function (c, si) { sr[E + 1 + si] = { v: cnt ? r2(sums[si] / cnt) : 0, s: 'n2b' }; });
       rows[last] = sr;
       rows[last + 1] = [{ v: 'ĐIỂM TRUNG BÌNH: ' + avg, s: 'bold' }, null, null, null, { v: 'MAX: ' + mx, s: 'bold' }, null, null, { v: 'MIN: ' + mn, s: 'bold' }, null, null, { v: 'Số bài: ' + cnt + (lines.length > cnt ? ' / ' + lines.length : ''), s: 'bold' }];
-      var maxS = maxScore(cfg) || 10, bins = [[0, 3.5, 'Dưới 3,5'], [3.5, 5, '3,5 – dưới 5'], [5, 6.5, '5 – dưới 6,5'], [6.5, 8, '6,5 – dưới 8'], [8, 10.01, 'Từ 8 trở lên']];
+      var maxS = maxScore(cfg) || 10, bc = bandCounts(scores, maxS);
       var br = last + 3;
-      rows[br] = [{ v: 'PHÂN BỐ ĐIỂM' + (maxS !== 10 ? ' (quy về thang 10)' : ''), s: 'bold' }];
-      rows[br + 1] = [{ v: 'Khoảng điểm', s: 'h' }, { v: '', s: 'h' }, { v: 'Số HS', s: 'h' }, { v: 'Tỉ lệ', s: 'h' }];
-      merges.push('A' + (br + 2) + ':B' + (br + 2));
-      bins.forEach(function (b, i) {
-        var c = scores.filter(function (s) { var t = s * 10 / maxS; return t >= b[0] && t < b[1]; }).length;
-        rows[br + 2 + i] = [{ v: b[2], s: 'l' }, { v: '', s: 'l' }, { v: c, s: 'c' }, { v: cnt ? c / cnt : 0, s: 'pct' }];
-        merges.push('A' + (br + 3 + i) + ':B' + (br + 3 + i));
+      rows[br] = [{ v: 'XẾP LOẠI' + (maxS !== 10 ? ' (quy về thang 10)' : ''), s: 'bold' }];
+      rows[br + 1] = [{ v: 'Xếp loại', s: 'h' }, { v: '', s: 'h' }, { v: 'Khoảng điểm', s: 'h' }, { v: '', s: 'h' }, { v: 'Số HS', s: 'h' }, { v: 'Tỉ lệ', s: 'h' }];
+      merges.push('A' + (br + 2) + ':B' + (br + 2), 'C' + (br + 2) + ':D' + (br + 2));
+      BANDS.forEach(function (b, i) {
+        rows[br + 2 + i] = [{ v: b.name, s: 'l' }, { v: '', s: 'l' }, { v: b.range, s: 'l' }, { v: '', s: 'l' }, { v: bc[i], s: 'c' }, { v: cnt ? bc[i] / cnt : 0, s: 'pct' }];
+        merges.push('A' + (br + 3 + i) + ':B' + (br + 3 + i), 'C' + (br + 3 + i) + ':D' + (br + 3 + i));
       });
       var widths = [5, 8, 20, 9].concat(withClass ? [7] : []).concat([6, 7]);
       cfg.forEach(function () { widths.push(7.5); });
@@ -366,6 +379,40 @@
       var cname = classes[0] ? classes[0].name : '';
       sheets.push(buildSheet(cname || 'THỐNG KÊ', 'BẢNG THỐNG KÊ KẾT QUẢ – ' + subject + (cname ? ' – LỚP ' + cname : ''), all, false));
     }
+
+    // ---- Xếp loại theo lớp (Xuất sắc / Giỏi / Khá / TB / Yếu) ----
+    (function () {
+      var maxS = maxScore(cfg) || 10;
+      var gr = [[{ v: 'THỐNG KÊ XẾP LOẠI THEO LỚP – ' + subject, s: 'title' }], [{ v: BANDS.map(function (b) { return b.name + ': ' + b.range; }).join(' · ') + (maxS !== 10 ? ' (quy về thang 10)' : ''), s: 'it' }]];
+      var h1 = ['STT', 'LỚP', 'SĨ SỐ', 'SỐ BÀI', 'ĐIỂM TB', 'CAO NHẤT', 'THẤP NHẤT'].map(function (h) { return { v: h, s: 'h' }; });
+      var h2 = h1.map(function () { return { v: '', s: 'h' }; });
+      var gm = [];
+      for (var i = 0; i < 7; i++) gm.push(XLc(i) + '3:' + XLc(i) + '4');
+      BANDS.forEach(function (b, bi) {
+        var c0 = 7 + bi * 2;
+        h1[c0] = { v: b.name.toUpperCase() + '\n(' + b.range + ')', s: 'h' }; h1[c0 + 1] = { v: '', s: 'h' };
+        h2[c0] = { v: 'SL', s: 'h' }; h2[c0 + 1] = { v: '%', s: 'h' };
+        gm.push(XLc(c0) + '3:' + XLc(c0 + 1) + '3');
+      });
+      gr.push(h1, h2);
+      var groups = classes.map(function (c) { return { name: c.name, ss: c.students.length, ls: all.filter(function (x) { return x.lop === c.name; }) }; });
+      var others = all.filter(function (x) { return !x.lop; });
+      if (others.length) groups.push({ name: classes.length ? 'Ngoài DS' : (exam.className || 'Tất cả'), ss: classes.length ? 0 : others.length, ls: others });
+      var line = function (gp, i, total) {
+        var sc = gp.ls.filter(function (x) { return !x.absent && !x.g.noKey; }).map(function (x) { return x.b.score; });
+        var n = sc.length, bc = bandCounts(sc, maxS), st = total ? 'n2b' : 'n2', cs = total ? 'sum' : 'c';
+        var row = [{ v: total ? '' : i + 1, s: cs }, { v: gp.name, s: cs }, { v: gp.ss || '', s: cs }, { v: n, s: cs },
+          { v: n ? r2(sc.reduce(function (a, b) { return a + b; }, 0) / n) : '', s: st }, { v: n ? Math.max.apply(null, sc) : '', s: st }, { v: n ? Math.min.apply(null, sc) : '', s: st }];
+        bc.forEach(function (c) { row.push({ v: c, s: cs }, { v: n ? c / n : '', s: 'pct' }); });
+        return row;
+      };
+      groups.forEach(function (gp, i) { gr.push(line(gp, i, false)); });
+      if (groups.length > 1) gr.push(line({ name: 'TỔNG', ss: students.length, ls: all }, 0, true));
+      gr.push([]); gr.push([{ v: 'SL: số học sinh · %: tỉ lệ trên số bài đã chấm.', s: 'it' }]);
+      var lastC = XLc(7 + BANDS.length * 2 - 1);
+      gm.push('A2:' + lastC + '2', 'A' + gr.length + ':' + lastC + gr.length);
+      sheets.push({ name: 'XẾP LOẠI', kind: 'grade', rows: gr, merges: gm, cols: [5, 10, 7, 7, 8, 9, 9].concat(BANDS.map(function () { return [6, 7]; }).reduce(function (a, b) { return a.concat(b); }, [])), freeze: { r: 4, c: 2 }, landscape: true, heights: [null, null, 34] });
+    })();
 
     // ---- Xếp hạng lớp theo tỉ lệ sai ----
     if (multiClass) {
@@ -463,7 +510,7 @@
     return sheets;
   }
 
-  var api = { statsSheets: statsSheets, baseView: baseView, parseMap: parseMap, mapToText: mapToText, keyFromBase: keyFromBase, grade: grade, cfgOf: cfgOf, maxScore: maxScore, zipgradeRows: zipgradeRows, toCSV: toCSV, statsWorkbook: statsWorkbook, splitName: splitName, sbdKey: sbdKey, findStudent: findStudent, shortEq: shortEq, numOf: numOf, tfLetter: tfLetter };
+  var api = { BANDS: BANDS, bandOf: bandOf, bandCounts: bandCounts, statsSheets: statsSheets, baseView: baseView, parseMap: parseMap, mapToText: mapToText, keyFromBase: keyFromBase, grade: grade, cfgOf: cfgOf, maxScore: maxScore, zipgradeRows: zipgradeRows, toCSV: toCSV, statsWorkbook: statsWorkbook, splitName: splitName, sbdKey: sbdKey, findStudent: findStudent, shortEq: shortEq, numOf: numOf, tfLetter: tfLetter };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Report = api;
 })(this);

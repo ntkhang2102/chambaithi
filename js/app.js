@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.1.0';
+  var VERSION = '1.2.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -22,6 +22,7 @@
   function save() {
     try { localStorage.setItem(STORE, JSON.stringify(D)); }
     catch (e) { toast('Không lưu được: bộ nhớ trình duyệt đầy. Hãy sao lưu và xoá bớt bài cũ.'); }
+    if (window.CloudSync) CloudSync.changed();
   }
 
   // ---------- Mẫu phiếu ----------
@@ -205,7 +206,7 @@
     var L = sheetLayout(sh), h = ['<div class="xwrap"><table class="xt"><colgroup>'];
     L.widths.forEach(function (w) { h.push('<col style="width:' + w + 'px">'); });
     h.push('</colgroup>');
-    var stickyCol = sh.kind === 'class' ? 3 : (sh.kind === 'rank' || sh.kind === 'wrong' ? 1 : (sh.kind === 'map' ? 0 : -1));
+    var stickyCol = sh.kind === 'class' ? 3 : (sh.kind === 'rank' || sh.kind === 'wrong' || sh.kind === 'grade' ? 1 : (sh.kind === 'map' ? 0 : -1));
     var headRow = sh.kind === 'wrong' ? 3 : 2;
     for (var r = L.start; r < L.rows.length; r++) {
       var row = L.rows[r] || [], cls = r === headRow ? ' class="xhead"' : '';
@@ -682,7 +683,7 @@
     if (!graded.length) { body.innerHTML = '<div class="empty">Chưa có bài chấm (hoặc chưa có đáp án).</div>'; return; }
     var sheets = Report.statsSheets(T, examForReport(ex), classesOf(ex)).filter(function (x) { return x.kind && x.kind !== 'map'; });
     var views = [{ id: 'sum', label: 'Tổng quan' }].concat(sheets.map(function (sh, i) {
-      return { id: 's' + i, label: sh.kind === 'class' ? (sh.name === 'CHUNG' ? 'Cả khối' : 'Bảng điểm ' + (sh.name === 'THỐNG KÊ' ? '' : sh.name)) : sh.kind === 'rank' ? 'Xếp hạng lớp' : 'Câu sai', sh: sh };
+      return { id: 's' + i, label: sh.kind === 'class' ? (sh.name === 'CHUNG' ? 'Cả khối' : 'Bảng điểm ' + (sh.name === 'THỐNG KÊ' ? '' : sh.name)) : sh.kind === 'rank' ? 'Xếp hạng lớp' : sh.kind === 'grade' ? 'Xếp loại' : 'Câu sai', sh: sh };
     }));
     var cur = views.filter(function (v) { return v.id === tabStats.view; })[0] || views[0];
     var html = '<div class="chips hscroll" style="margin-bottom:10px">' + views.map(function (v) { return '<button class="chip' + (v === cur ? ' on' : '') + '" data-v="' + v.id + '">' + esc(v.label) + '</button>'; }).join('') + '</div>';
@@ -697,9 +698,10 @@
     } else {
       var sc = graded.map(function (g) { return g.score; });
       var avg = sc.reduce(function (a, b) { return a + b; }, 0) / sc.length;
-      var bins = [[0, 3.5, '< 3,5'], [3.5, 5, '3,5–5'], [5, 6.5, '5–6,5'], [6.5, 8, '6,5–8'], [8, 10.01, '≥ 8']];
-      var counts = bins.map(function (b) { return sc.filter(function (s) { var t = s * 10 / max; return t >= b[0] && t < b[1]; }).length; });
+      var bins = Report.BANDS.map(function (b) { return [0, 0, b.name + ' <small class="mut">(' + b.range + ')</small>']; });
+      var counts = Report.bandCounts(sc, max);
       var cmax = Math.max.apply(null, counts) || 1;
+      var gradeSh = sheets.filter(function (x) { return x.kind === 'grade'; })[0];
       var stat = {};
       graded.forEach(function (g) {
         g.items.forEach(function (it) {
@@ -712,8 +714,8 @@
       var arr = Object.keys(stat).map(function (k) { return stat[k]; }).sort(function (a, b) { return b.w / b.n - a.w / a.n; });
       var lab = function (it) { return (T.sections.length > 1 ? ['I', 'II', 'III'][it.s] + '.' : 'Câu ') + (it.type === 'short' ? 'TL' : '') + (it.q + 1) + (it.sub != null ? 'abcd'[it.sub] : ''); };
       body.innerHTML = html + '<div class="card"><div class="stat"><div><b>' + sc.length + '</b>bài</div><div><b>' + fmt(avg) + '</b>trung bình</div><div><b>' + fmt(Math.max.apply(null, sc)) + '</b>cao nhất</div><div><b>' + fmt(Math.min.apply(null, sc)) + '</b>thấp nhất</div></div>' +
-        '<h3>Phân bố điểm' + (max !== 10 ? ' (quy về thang 10)' : '') + '</h3>' + bins.map(function (b, i) { return '<div class="row small" style="margin:4px 0"><span style="width:60px">' + b[2] + '</span><div class="bar grow"><i style="width:' + (counts[i] * 100 / cmax) + '%"></i></div><span style="width:70px" class="right">' + counts[i] + ' (' + Math.round(counts[i] * 100 / sc.length) + '%)</span></div>'; }).join('') +
-        '</div><div class="card"><h2>Câu sai nhiều nhất' + (Object.keys(ex.keys || {}).length > 1 ? ' <span class="small mut">(theo đề gốc ' + esc(ex.baseCode || '') + ')</span>' : '') + '</h2>' + arr.slice(0, 40).map(function (o) {
+        '<h3>Xếp loại' + (max !== 10 ? ' (quy về thang 10)' : '') + '</h3>' + bins.map(function (b, i) { return '<div class="row small" style="margin:4px 0"><span style="width:130px">' + b[2] + '</span><div class="bar grow"><i style="width:' + (counts[i] * 100 / cmax) + '%"></i></div><span style="width:70px" class="right">' + counts[i] + ' (' + Math.round(counts[i] * 100 / sc.length) + '%)</span></div>'; }).join('') +
+        '</div>' + (classesOf(ex).length > 1 && gradeSh ? '<div class="card" style="padding:8px"><h2 style="margin:4px 4px 8px">Xếp loại theo lớp</h2>' + sheetHtml(gradeSh) + '</div>' : '') + '<div class="card"><h2>Câu sai nhiều nhất' + (Object.keys(ex.keys || {}).length > 1 ? ' <span class="small mut">(theo đề gốc ' + esc(ex.baseCode || '') + ')</span>' : '') + '</h2>' + arr.slice(0, 40).map(function (o) {
           var p = Math.round(o.w * 100 / o.n);
           return '<div class="row small" style="margin:4px 0"><span style="width:60px">' + lab(o.it) + '</span><div class="bar red grow"><i style="width:' + p + '%"></i></div><span style="width:80px" class="right">' + o.w + '/' + o.n + ' (' + p + '%)</span></div>';
         }).join('') + '</div>' +
@@ -734,8 +736,12 @@
   // ---------- Lớp ----------
   function viewClasses() {
     setTop('Danh sách lớp', null);
-    $('#view').innerHTML = '<button class="btn pri big block" id="cNew" style="margin-bottom:12px">+ Thêm lớp</button>' +
+    $('#view').innerHTML = '<button class="btn pri big block" id="cNew" style="margin-bottom:10px">+ Thêm lớp</button>' +
+      '<div class="card"><b>Danh sách học sinh từ file</b><div class="small mut" style="margin:4px 0 8px">Tải file mẫu, điền vào bằng Excel / Google Sheets (cột STT, SBD, HỌ, TÊN, LỚP), lưu lại rồi tải lên. Một file có thể chứa nhiều lớp – app tự tạo lớp theo cột LỚP.</div>' +
+      '<div class="grid2"><button class="btn block" id="cTpl">&#11015; Tải file mẫu</button><label class="btn block">&#11014; Tải lên danh sách<input type="file" id="cUp" accept=".csv,.xlsx,.txt" hidden></label></div></div>' +
       (D.classes.map(function (c) { return '<a class="list-item" href="#/class/' + c.id + '"><div class="grow t">' + esc(c.name) + '</div><span class="badge gray">' + c.students.length + ' HS</span></a>'; }).join('') || '<div class="empty">Chưa có lớp nào.</div>');
+    $('#cTpl').onclick = function () { rosterTemplate(null); };
+    $('#cUp').onchange = function (e) { var f = e.target.files[0]; e.target.value = ''; if (f) readRosterFile(f).then(function (list) { importMany(list, null); }).catch(function (err) { toast(err.message); }); };
     $('#cNew').onclick = function () {
       promptBox('Tên lớp (VD: 12E6)', '').then(function (n) {
         if (!n) return; var c = { id: uid(), name: n, students: [] }; D.classes.push(c); save(); location.hash = '#/class/' + c.id;
@@ -744,12 +750,13 @@
   }
   function viewClass(c) {
     setTop('Lớp ' + c.name, '#/classes');
-    $('#view').innerHTML = '<div class="card"><div class="row"><b class="grow">' + c.students.length + ' học sinh</b><button class="btn sm" id="cImp">Nhập danh sách</button><button class="btn sm" id="cAddS">+ Thêm</button></div>' +
+    $('#view').innerHTML = '<div class="card"><div class="row"><b class="grow">' + c.students.length + ' học sinh</b><button class="btn sm" id="cTpl1" title="Tải file danh sách">&#11015; Tải file</button><button class="btn sm" id="cImp">&#11014; Nhập danh sách</button><button class="btn sm" id="cAddS">+ Thêm</button></div>' +
       '<div class="tbwrap" style="margin-top:8px"><table class="tb"><thead><tr><th>STT</th><th>SBD</th><th>Họ</th><th>Tên</th></tr></thead><tbody>' +
       c.students.map(function (s, i) { return '<tr class="click" data-i="' + i + '"><td>' + (i + 1) + '</td><td>' + esc(s.sbd) + '</td><td>' + esc(s.ho) + '</td><td><b>' + esc(s.ten) + '</b></td></tr>'; }).join('') +
       '</tbody></table></div>' + (c.students.length ? '' : '<div class="empty">Bấm “Nhập danh sách” để dán từ Excel hoặc chọn file .xlsx (cột STT, SBD, HỌ, TÊN).</div>') + '</div>' +
       '<div class="row"><button class="btn" id="cRen">Đổi tên lớp</button><button class="btn danger" id="cDel">Xoá lớp</button></div>';
     $('#cImp').onclick = function () { importStudents(c); };
+    $('#cTpl1').onclick = function () { rosterTemplate(c); };
     $('#cAddS').onclick = function () { editStudent(c, null); };
     $$('tr.click').forEach(function (tr) { tr.onclick = function () { editStudent(c, +tr.dataset.i); }; });
     $('#cRen').onclick = function () { promptBox('Tên lớp', c.name).then(function (n) { if (n) { c.name = n; save(); render(); } }); };
@@ -794,6 +801,7 @@
         if (map.full != null && map.ten == null) { var sp = Report.splitName(r[map.full]); o = { ho: sp.ho, ten: sp.ten }; }
         else o = { ho: map.ho != null ? r[map.ho] : '', ten: r[map.ten] };
         o.sbd = map.sbd != null ? r[map.sbd] : (map.stt != null ? r[map.stt] : String(k + 1));
+        if (map.lop != null) o.lop = r[map.lop] || '';
       } else {
         var cells = r.filter(function (x) { return x !== ''; });
         var nums = []; while (cells.length && /^\d+$/.test(cells[0])) nums.push(cells.shift());
@@ -805,10 +813,96 @@
     });
     return out;
   }
+  function cleanStu(st) { return { sbd: String(st.sbd == null ? '' : st.sbd).trim(), ho: String(st.ho || '').trim(), ten: String(st.ten || '').trim() }; }
+  // Đọc CSV có dấu ngoặc kép, tự nhận dấu phân cách , ; hoặc Tab
+  function parseCSV(text) {
+    text = String(text || '').replace(/^﻿/, '');
+    var first = text.split(/\r?\n/).filter(function (l) { return !/^sep=/i.test(l); })[0] || '';
+    if (/^sep=(.)/i.test(text)) { var sp = text.match(/^sep=(.)/i)[1]; text = text.replace(/^sep=.\r?\n/i, ''); first = null; }
+    var cnt = function (ch) { return (first || '').split(ch).length - 1; };
+    var d = first == null ? sp : ['\t', ';', ','].sort(function (a, b) { return cnt(b) - cnt(a); })[0];
+    if (first != null && !cnt(d)) d = ',';
+    var rows = [], row = [], cur = '', q = false;
+    for (var i = 0; i < text.length; i++) {
+      var ch = text[i];
+      if (q) { if (ch === '"') { if (text[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; continue; }
+      if (ch === '"' && cur === '') q = true;
+      else if (ch === d) { row.push(cur); cur = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text[i + 1] === '\n') i++; row.push(cur); rows.push(row); row = []; cur = ''; }
+      else cur += ch;
+    }
+    if (cur !== '' || row.length) { row.push(cur); rows.push(row); }
+    return rows;
+  }
+  function readRosterFile(f) {
+    return new Promise(function (res, rej) {
+      var rd = new FileReader();
+      rd.onerror = function () { rej(new Error('Không đọc được file')); };
+      if (/\.xlsx$/i.test(f.name)) {
+        rd.onload = function () {
+          XLSX.read(rd.result).then(function (sheets) {
+            var sh = sheets.filter(function (s) { return /DS|LOP|LỚP|DANH/i.test(s.name); })[0] || sheets[0];
+            var list = parseRoster(sh.rows.filter(Boolean));
+            if (!list.length) rej(new Error('Không đọc được học sinh trong file')); else res(list);
+          }).catch(function (err) { rej(new Error('Lỗi đọc file: ' + err.message)); });
+        };
+        rd.readAsArrayBuffer(f);
+      } else {
+        rd.onload = function () {
+          var list = parseRoster(parseCSV(rd.result));
+          if (!list.length) rej(new Error('Không đọc được học sinh trong file')); else res(list);
+        };
+        rd.readAsText(f, 'utf-8');
+      }
+    });
+  }
+  // File mẫu danh sách: có sẵn học sinh của lớp (nếu có), hoặc vài dòng ví dụ
+  function rosterTemplate(c) {
+    var src = c ? [c] : D.classes.filter(function (x) { return x.students.length; });
+    var rows = [['STT', 'SBD', 'HỌ', 'TÊN', 'LỚP']], n = 0;
+    src.forEach(function (cl) { cl.students.forEach(function (st) { rows.push([++n, st.sbd, st.ho, st.ten, cl.name]); }); });
+    if (!n) {
+      var lop = c ? c.name : '12E6';
+      rows.push([1, '3601', 'Nguyễn Văn', 'An', lop], [2, '3602', 'Trần Thị', 'Bình', lop], [3, '3603', 'Lê Hoàng', 'Cường', lop]);
+    }
+    var name = 'DanhSach_' + (c ? safeName(c.name) : (n ? 'CacLop' : 'Mau'));
+    modal('<h2 style="margin-top:0">Tải file danh sách</h2><p class="small mut" style="margin-top:0">' + (n ? 'File có sẵn ' + n + ' học sinh' + (c ? '' : ' của ' + src.length + ' lớp') + '. Sửa / bổ sung rồi tải lên lại.' : 'File mẫu có 3 dòng ví dụ – xoá đi và điền học sinh của bạn.') +
+      '<br>Giữ nguyên dòng tiêu đề <b>STT, SBD, HỌ, TÊN, LỚP</b>. SBD là số học sinh tô trên phiếu.</p>' +
+      '<button class="btn pri block" id="tCsv">&#11015; File CSV (.csv)</button><button class="btn block" id="tXls" style="margin-top:8px">&#11015; File Excel (.xlsx)</button>' +
+      '<div class="small mut" style="margin-top:8px">Nếu mở CSV bằng Excel bị dồn vào một cột hoặc lỗi dấu tiếng Việt, hãy dùng file .xlsx.</div>' +
+      '<div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn" data-close>Đóng</button></div>', function (box, close) {
+        $('#tCsv', box).onclick = function () { download(new Blob([Report.toCSV(rows)], { type: 'text/csv;charset=utf-8' }), name + '.csv'); close(); };
+        $('#tXls', box).onclick = function () {
+          var sh = [{ name: 'DS_LOP', rows: rows.map(function (r, i) { return r.map(function (v) { return i ? { v: v, s: 'l' } : { v: v, s: 'h' }; }); }), cols: [5, 9, 22, 10, 8], freeze: { r: 1, c: 0 } }];
+          download(XLSX.write(sh), name + '.xlsx'); close();
+        };
+      });
+  }
+  // Nhập file có nhiều lớp (cột LỚP): tự tạo lớp chưa có, thay danh sách lớp đã có
+  function importMany(list, fallback) {
+    var groups = {}, order = [];
+    list.forEach(function (st) {
+      var k = String(st.lop || '').trim() || (fallback ? fallback.name : '');
+      if (!groups[k]) { groups[k] = []; order.push(k); } groups[k].push(cleanStu(st));
+    });
+    var go = function (fallbackName) {
+      if (groups[''] && fallbackName) { groups[fallbackName] = (groups[fallbackName] || []).concat(groups['']); if (order.indexOf(fallbackName) < 0) order.push(fallbackName); delete groups['']; order = order.filter(function (x) { return x; }); }
+      var findC = function (n) { return D.classes.filter(function (c) { return c.name.toLowerCase() === n.toLowerCase(); })[0]; };
+      var news = order.filter(function (n) { return !findC(n); }), olds = order.filter(function (n) { return findC(n); });
+      confirmBox('Đọc được <b>' + list.length + '</b> học sinh của <b>' + order.length + '</b> lớp: ' + order.map(function (n) { return esc(n) + ' (' + groups[n].length + ')'; }).join(', ') + '.' +
+        (news.length ? '<br>Tạo lớp mới: <b>' + news.map(esc).join(', ') + '</b>.' : '') + (olds.length ? '<br>Thay danh sách của lớp đã có: <b>' + olds.map(esc).join(', ') + '</b>.' : ''), 'Nhập').then(function (ok) {
+        if (!ok) return;
+        order.forEach(function (n) { var c = findC(n); if (c) c.students = groups[n]; else D.classes.push({ id: uid(), name: n, students: groups[n] }); });
+        save(); toast('Đã nhập ' + list.length + ' học sinh'); location.hash = '#/classes'; render();
+      });
+    };
+    if (groups[''] && !fallback) promptBox('Một số dòng chưa ghi LỚP. Nhập tên lớp cho các học sinh này', '').then(function (n) { if (n) go(n); });
+    else go(fallback ? fallback.name : null);
+  }
   function importStudents(c) {
     modal('<h2 style="margin-top:0">Nhập danh sách lớp ' + esc(c.name) + '</h2>' +
       '<p class="small mut" style="margin-top:0">Chọn file Excel (.xlsx) hoặc dán từ Excel. Nhận các cột <b>STT, SBD, HỌ, TÊN</b> (giống sheet DS_LOP), hoặc “SBD – Họ và tên”.</p>' +
-      '<label class="btn block">&#128193; Chọn file .xlsx / .csv<input type="file" id="iFile" accept=".xlsx,.csv,.txt" hidden></label>' +
+      '<div class="grid2"><button class="btn block" id="iTpl">&#11015; Tải file mẫu</button><label class="btn block">&#128193; Chọn file .csv / .xlsx<input type="file" id="iFile" accept=".xlsx,.csv,.txt" hidden></label></div>' +
       '<label class="f">Hoặc dán vào đây</label><textarea class="in" id="iTxt" rows="7" placeholder="3601	Hà Tống Gia	Anh&#10;3602	Lý Thùy	Anh"></textarea>' +
       '<div id="iPrev" class="small mut" style="margin-top:6px"></div>' +
       '<label class="chk small" style="margin-top:8px"><input type="checkbox" id="iRep" checked> Thay toàn bộ danh sách cũ</label>' +
@@ -819,24 +913,18 @@
           $('#iOk', box).disabled = !parsed.length;
         };
         $('#iTxt', box).oninput = function () { parsed = parseRoster(this.value.split(/\r?\n/).map(function (l) { return l.split(/\t|;|,(?=\S)/); })); show(); };
+        $('#iTpl', box).onclick = function () { rosterTemplate(c); };
         $('#iFile', box).onchange = function (e) {
-          var f = e.target.files[0]; if (!f) return;
-          var rd = new FileReader();
-          if (/\.xlsx$/i.test(f.name)) {
-            rd.onload = function () {
-              XLSX.read(rd.result).then(function (sheets) {
-                var sh = sheets.filter(function (s) { return /DS|LOP|LỚP/i.test(s.name); })[0] || sheets[0];
-                parsed = parseRoster(sh.rows.filter(Boolean)); show();
-                if (!parsed.length) toast('Không đọc được học sinh trong file');
-              }).catch(function (err) { toast('Lỗi đọc file: ' + err.message); });
-            };
-            rd.readAsArrayBuffer(f);
-          } else {
-            rd.onload = function () { parsed = parseRoster(String(rd.result).replace(/^﻿/, '').split(/\r?\n/).map(function (l) { return l.split(/\t|;|,/); })); show(); };
-            rd.readAsText(f, 'utf-8');
-          }
+          var f = e.target.files[0]; e.target.value = ''; if (!f) return;
+          readRosterFile(f).then(function (list) {
+            var lops = {}; list.forEach(function (st) { if (st.lop) lops[st.lop] = 1; });
+            var names = Object.keys(lops);
+            if (names.length > 1) { close(); importMany(list, c); return; }
+            parsed = list; show();
+          }).catch(function (err) { toast(err.message); });
         };
         $('#iOk', box).onclick = function () {
+          parsed = parsed.map(cleanStu);
           if ($('#iRep', box).checked) c.students = parsed; else c.students = c.students.concat(parsed);
           save(); close(); toast('Đã nhập ' + parsed.length + ' học sinh'); render();
         };
@@ -915,10 +1003,11 @@
       '<label class="chk" style="margin-top:10px"><input type="checkbox" id="sAuto"' + (s.autoSave ? ' checked' : '') + '> Tự lưu ngay sau khi quét (không cần bấm Lưu)</label>' +
       '<label class="chk" style="margin-top:6px"><input type="checkbox" id="sSound"' + (s.sound ? ' checked' : '') + '> Phát tiếng bíp / rung khi quét xong</label>' +
       '<label class="f">Tên trường (in trên phiếu riêng)</label><input class="in" id="sSchool" value="' + esc(s.school) + '">' +
-      '</div><div class="card"><h2>Dữ liệu</h2><div class="small mut">Mọi dữ liệu chỉ lưu trên máy này (' + Math.round(size / 1024) + ' KB). Nên tải bản sao lưu định kỳ.</div>' +
+      '</div>' + syncCard() + '<div class="card"><h2>Dữ liệu</h2><div class="small mut">Mọi dữ liệu chỉ lưu trên máy này (' + Math.round(size / 1024) + ' KB). Nên tải bản sao lưu định kỳ.</div>' +
       '<div class="grid2" style="margin-top:10px"><button class="btn" id="sBak">&#11015; Sao lưu</button><label class="btn">&#11014; Khôi phục<input type="file" id="sRes" accept=".json" hidden></label></div>' +
       '<button class="btn danger block" id="sClr" style="margin-top:10px">Xoá toàn bộ dữ liệu</button></div>' +
       '<div class="card small mut">Chấm Bài Thi v' + VERSION + ' · Chấm phiếu BGD &amp; ZipGrade bằng camera · Chạy hoàn toàn trên trình duyệt, không gửi ảnh lên mạng.</div>';
+    bindSync();
     $('#sThr').oninput = function () { s.thr = +this.value / 100; $('#thrV').textContent = this.value + '%'; save(); };
     $('#sAuto').onchange = function () { s.autoSave = this.checked; save(); };
     $('#sSound').onchange = function () { s.sound = this.checked; save(); };
@@ -938,7 +1027,7 @@
       rd.readAsText(f);
     };
     $('#sClr').onclick = function () {
-      confirmBox('Xoá toàn bộ bài thi, lớp và mẫu phiếu trên máy này? Không khôi phục được (trừ khi đã sao lưu).', 'Xoá hết', true).then(function (ok) {
+      confirmBox('Xoá toàn bộ bài thi, lớp và mẫu phiếu trên máy này? Không khôi phục được (trừ khi đã sao lưu).' + (window.CloudSync && CloudSync.user() ? '<br><b class="bad">Đang đăng nhập đồng bộ: dữ liệu trên tài khoản và các máy khác cũng bị xoá.</b> Muốn chỉ xoá máy này thì hãy Đăng xuất trước.' : ''), 'Xoá hết', true).then(function (ok) {
         if (!ok) return; D = normalize(null); save(); IDB.clear(); location.hash = '#/';
       });
     };
@@ -986,12 +1075,46 @@
       else startCam();
     }
     function updCount() { $('#scanCount').textContent = S.mode === 'key' ? S.T.name : ('Đã lưu ' + (S.ex.results || []).length + ' bài' + (S.saved ? ' (+' + S.saved + ' lần này)' : '')); }
+    function inAppBrowser() {
+      var ua = navigator.userAgent || '';
+      if (/Zalo/i.test(ua)) return 'Zalo';
+      if (/FBAN|FBAV|FB_IAB|Messenger/i.test(ua)) return 'Facebook/Messenger';
+      if (/Instagram/i.test(ua)) return 'Instagram';
+      if (/\bLine\//i.test(ua)) return 'Line';
+      if (/TikTok|musical_ly|Bytedance/i.test(ua)) return 'TikTok';
+      return '';
+    }
+    function camMsg(html, retry) {
+      var el = $('#scanStart');
+      $('#scanHint').innerHTML = html;
+      el.hidden = !retry;
+    }
     function startCam() {
-      $('#scanHint').textContent = 'Đưa cả tờ phiếu vào khung, thấy đủ 4 ô vuông đen ở góc';
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { $('#scanHint').textContent = 'Trình duyệt không mở được camera. Dùng nút 📷 hoặc 🖼 bên dưới.'; return; }
-      navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }).then(function (st) {
+      camMsg('Đang mở camera…');
+      var iab = inAppBrowser();
+      if (!window.isSecureContext) { camMsg('Camera chỉ chạy khi mở app bằng địa chỉ <b>https://</b>. Hãy mở lại link https://ntkhang2102.github.io/chambaithi/'); return; }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        camMsg(iab ? 'Trình duyệt trong <b>' + iab + '</b> không cho mở camera. Bấm <b>⋮ / ⋯ → Mở bằng trình duyệt</b> (Chrome hoặc Safari), hoặc dùng nút 📷 bên dưới.'
+          : 'Trình duyệt này không mở được camera. Hãy dùng Chrome (Android) hoặc Safari (iPhone), hoặc dùng nút 📷 / 🖼 bên dưới.');
+        return;
+      }
+      var tries = [
+        { audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } },
+        { audio: false, video: { facingMode: 'environment' } },
+        { audio: false, video: true }
+      ];
+      var attempt = function (i) {
+        return navigator.mediaDevices.getUserMedia(tries[i]).catch(function (err) {
+          if (err && (err.name === 'NotAllowedError' || err.name === 'SecurityError') || i + 1 >= tries.length) throw err;
+          return attempt(i + 1);
+        });
+      };
+      attempt(0).then(function (st) {
+        if ($('#scanner').hidden) { st.getTracks().forEach(function (t) { t.stop(); }); return; }
         S.stream = st; S.track = st.getVideoTracks()[0];
-        video.srcObject = st; video.play().catch(function () { });
+        video.setAttribute('playsinline', ''); video.setAttribute('webkit-playsinline', ''); video.muted = true;
+        video.srcObject = st;
+        playVideo();
         try {
           var caps = S.track.getCapabilities ? S.track.getCapabilities() : {};
           $('#scanTorch').hidden = !caps.torch;
@@ -999,8 +1122,21 @@
         } catch (e) { }
         loop();
       }).catch(function (err) {
-        $('#scanHint').textContent = 'Không mở được camera (' + (err.name === 'NotAllowedError' ? 'chưa cho phép' : err.name) + '). Dùng nút 📷 để chụp bằng camera của máy.';
+        var n = err && err.name, msg;
+        if (n === 'NotAllowedError' || n === 'SecurityError') msg = iab ? 'Trình duyệt trong <b>' + iab + '</b> chặn camera. Bấm <b>⋮ / ⋯ → Mở bằng trình duyệt</b> (Chrome/Safari).'
+          : 'Chưa cho phép dùng camera. Bấm biểu tượng ổ khoá / “aA” cạnh thanh địa chỉ → <b>Camera: Cho phép</b>, rồi bấm “Bật camera”.';
+        else if (n === 'NotFoundError' || n === 'OverconstrainedError') msg = 'Không tìm thấy camera trên máy này. Dùng nút 🖼 để chọn ảnh.';
+        else if (n === 'NotReadableError' || n === 'AbortError') msg = 'Camera đang bị ứng dụng khác dùng (Zalo, gọi video…). Tắt ứng dụng đó rồi bấm “Bật camera”.';
+        else msg = 'Không mở được camera (' + esc(n || err) + '). Dùng nút 📷 để chụp bằng camera của máy.';
+        camMsg(msg, true);
       });
+    }
+    function playVideo() {
+      var p = video.play();
+      var ok = function () { camMsg('Đưa cả tờ phiếu vào khung, thấy đủ 4 ô vuông đen ở góc'); };
+      if (p && p.then) p.then(ok).catch(function () { camMsg('Chạm “Bật camera” để bắt đầu.', true); });
+      else ok();
+      setTimeout(function () { if (S.stream && !video.videoWidth && !$('#scanner').hidden) camMsg('Camera chưa hiện hình. Chạm “Bật camera”.', true); }, 3500);
     }
     function stopCam() {
       clearTimeout(S.timer);
@@ -1008,7 +1144,7 @@
       S.stream = null; S.track = null; video.srcObject = null;
     }
     function close() {
-      stopCam(); $('#scanner').hidden = true; document.body.style.overflow = '';
+      stopCam(); $('#scanStart').hidden = true; $('#scanner').hidden = true; document.body.style.overflow = '';
       clearOverlay(); render();
     }
     function clearOverlay() { var c = ov.getContext('2d'); c.clearRect(0, 0, ov.width, ov.height); }
@@ -1174,6 +1310,7 @@
       $('#kcSkip').onclick = function () { box.hidden = true; S.showing = false; S.stable = 0; if (S.stream) loop(); };
     }
 
+    $('#scanStart').onclick = function () { if (S.stream) { playVideo(); } else startCam(); };
     $('#scanClose').onclick = function () { if (history.state && history.state.scan) history.back(); else close(); };
     window.addEventListener('popstate', function () { if (!$('#scanner').hidden) close(); });
     $('#scanShot').onclick = function () { if (S.stream && video.videoWidth && !S.showing && !S.busy) captureVideo(); };
@@ -1182,6 +1319,82 @@
     $('#scanTorch').onclick = function () { if (!S.track) return; S.torch = !S.torch; S.track.applyConstraints({ advanced: [{ torch: S.torch }] }).catch(function () { toast('Không bật được đèn'); }); };
     return { open: open };
   })();
+
+  // ---------- Đồng bộ tài khoản ----------
+  function syncCard() {
+    var CS = window.CloudSync;
+    var h = '<div class="card" id="syncCard"><h2>Đồng bộ tài khoản</h2>';
+    if (!CS || !CS.configured()) {
+      return h + '<div class="small mut">Chưa bật. Khi bật, đăng nhập cùng một tài khoản Google trên điện thoại và máy tính thì lớp, đáp án và bài đã chấm sẽ tự đồng bộ giữa các máy. (Cần điền cấu hình Firebase vào <code>js/firebase-config.js</code>.)</div></div>';
+    }
+    var st = CS.state(), u = CS.user();
+    var ago = st.last ? new Date(st.last).toLocaleString('vi-VN') : 'chưa';
+    var badge = { on: '<span class="ok">● Đã đồng bộ</span>', sync: '<span class="mut">● Đang đồng bộ…</span>', err: '<span class="bad">● Lỗi</span>', offline: '<span class="mut">● Mất mạng – sẽ gửi khi có mạng</span>' }[st.status] || '';
+    if (!u) {
+      h += '<div class="small mut">Dùng <b>cùng một tài khoản</b> trên các điện thoại và máy tính để thấy chung dữ liệu. Chưa có tài khoản thì tự đăng ký (miễn phí). Dữ liệu đang có trên máy này sẽ được gộp vào tài khoản.</div>' +
+        '<label class="f">Tên đăng nhập</label><input class="in" id="syU" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="VD: thaykhang">' +
+        '<label class="f">Mật khẩu (ít nhất 6 ký tự)</label><input class="in" id="syP" type="password" autocomplete="current-password">' +
+        '<div class="grid2" style="margin-top:10px"><button class="btn pri" id="syIn">Đăng nhập</button><button class="btn" id="syReg">Đăng ký</button></div>' +
+        '<button class="btn block sm" id="syG" style="margin-top:8px">Hoặc đăng nhập bằng Google</button>';
+    } else {
+      h += '<div class="row"><div class="grow"><b>' + esc(u.name || u.email) + '</b><div class="small mut">' + esc(u.email || '') + '</div></div><div class="small right">' + badge + '</div></div>' +
+        '<div class="small mut" style="margin-top:6px">Lần đồng bộ gần nhất: ' + ago + (CS.pendingCount() ? ' · còn ' + CS.pendingCount() + ' thay đổi chưa gửi' : '') + '. Ảnh phiếu đã chấm chỉ lưu trên máy đã chụp.</div>' +
+        '<div class="grid2" style="margin-top:10px"><button class="btn" id="syNow">&#8635; Đồng bộ ngay</button><button class="btn" id="syOut">Đăng xuất</button></div>';
+    }
+    if (st.status === 'err' && st.msg) h += '<div class="bad small" style="margin-top:8px">' + esc(st.msg) + '</div>';
+    else if (st.msg) h += '<div class="small mut" style="margin-top:8px">' + esc(st.msg) + '</div>';
+    return h + '</div>';
+  }
+  function bindSync() {
+    var CS = window.CloudSync; if (!CS || !CS.configured()) return;
+    var b;
+    var cred = function (reg) {
+      var u = $('#syU').value.trim(), p = $('#syP').value;
+      if (!u || p.length < 6) { toast('Nhập tên đăng nhập và mật khẩu (ít nhất 6 ký tự)'); return; }
+      var go = function () { (reg ? CS.signUp(u, p) : CS.signInPass(u, p)).then(function () { toast(reg ? 'Đã tạo tài khoản ' + u : 'Đã đăng nhập'); }).catch(function (e) { toast(e.message, 4000); }).then(refreshSyncCard); };
+      if (reg) confirmBox('Tạo tài khoản <b>' + esc(u) + '</b>? Hãy ghi nhớ mật khẩu – app không lấy lại được mật khẩu nếu quên.', 'Đăng ký').then(function (ok) { if (ok) go(); });
+      else go();
+    };
+    if ((b = $('#syIn'))) b.onclick = function () { cred(false); };
+    if ((b = $('#syReg'))) b.onclick = function () { cred(true); };
+    if ((b = $('#syP'))) b.onkeydown = function (e) { if (e.key === 'Enter') cred(false); };
+    if ((b = $('#syG'))) b.onclick = function () { CS.signIn().catch(function () { }).then(refreshSyncCard); };
+    if ((b = $('#syNow'))) b.onclick = function () { CS.syncNow().then(function () { toast('Đã đồng bộ'); }); };
+    if ((b = $('#syOut'))) b.onclick = function () {
+      confirmBox('Đăng xuất? Dữ liệu vẫn giữ trên máy này và trên tài khoản, nhưng không tự đồng bộ nữa.', 'Đăng xuất').then(function (ok) { if (ok) CS.signOut().then(refreshSyncCard); });
+    };
+  }
+  function refreshSyncCard() {
+    var c = $('#syncCard'); if (!c) return;
+    var tmp = document.createElement('div'); tmp.innerHTML = syncCard(); c.parentNode.replaceChild(tmp.firstChild, c); bindSync();
+  }
+  function syncBtnState(st) {
+    var b = $('#btnSync'); if (!b) return;
+    b.hidden = !window.CloudSync || !CloudSync.configured();
+    b.classList.toggle('spin', st.status === 'sync');
+    b.classList.toggle('err', st.status === 'err' || st.status === 'offline');
+    b.title = st.status === 'err' ? st.msg : st.status === 'out' ? 'Chưa đăng nhập – bấm để đăng nhập' : 'Đồng bộ (Sync)';
+  }
+  var syncRenderPending = false;
+  function syncApplied() {
+    try { localStorage.setItem(STORE, JSON.stringify(D)); } catch (e) { }
+    tplCache = {};
+    var busy = !$('#scanner').hidden || !$('#modal').hidden || (document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName));
+    if (busy) { syncRenderPending = true; return; }
+    if (/^#\/settings/.test(location.hash)) refreshSyncCard(); else render();
+  }
+  if (window.CloudSync) {
+    CloudSync.onState(function (st) { refreshSyncCard(); syncBtnState(st); });
+    syncBtnState(CloudSync.state());
+    $('#btnSync').onclick = function () {
+      if (!CloudSync.user()) { location.hash = '#/settings'; toast('Đăng nhập để đồng bộ'); return; }
+      $('#btnSync').classList.add('spin');
+      CloudSync.syncNow().then(function () { toast(CloudSync.state().status === 'err' ? CloudSync.state().msg : 'Đã đồng bộ'); });
+    };
+    CloudSync.init({ get: function () { return D; }, applied: syncApplied });
+    window.addEventListener('hashchange', function () { syncRenderPending = false; });
+    document.addEventListener('focusout', function () { if (syncRenderPending && $('#scanner').hidden && $('#modal').hidden) { syncRenderPending = false; setTimeout(render, 50); } });
+  }
 
   // ---------- Khởi động ----------
   if ('serviceWorker' in navigator && location.protocol === 'https:') {

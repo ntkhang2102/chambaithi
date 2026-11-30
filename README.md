@@ -14,7 +14,8 @@
 - **Quét bằng camera:** camera tự nhận ra phiếu và tự chụp khi giữ yên. Chấm được cả phiếu nghiêng, xoay ngang, lộn ngược, giấy hơi cong hoặc có bóng đổ. Cũng chấm được từ ảnh có sẵn (chọn nhiều ảnh một lúc).
 - **Cấu trúc đề linh hoạt:** chọn số câu dùng cho từng phần (Lý/Hoá/Sinh 18–4–6, Toán 12–4–6, Ngoại ngữ 40 câu, hoặc tuỳ chỉnh) và điểm từng phần.
 - **Nhiều mã đề, quy về đề gốc:** mỗi mã đề có đáp án riêng. Nhập thứ tự câu so với đề gốc (dán được nguyên hàng từ sheet MADE), app có thể **tự sinh đáp án các mã đề từ đề gốc** và cảnh báo khi thứ tự câu không khớp đáp án.
-- **Nhiều lớp trong một bài kiểm tra** (ví dụ cả khối 12). Danh sách lớp nhập từ Excel (cột STT, SBD, HỌ, TÊN giống sheet DS_LOP) hoặc dán trực tiếp.
+- **Nhiều lớp trong một bài kiểm tra** (ví dụ cả khối 12). Mục **Lớp** có nút *Tải file mẫu* (CSV hoặc Excel, cột STT, SBD, HỌ, TÊN, LỚP) và *Tải lên danh sách*. Một file có thể chứa nhiều lớp – app tự tạo lớp theo cột LỚP.
+- **Đồng bộ tài khoản:** đăng ký / đăng nhập bằng tên đăng nhập + mật khẩu (hoặc Google). Dùng cùng tài khoản trên nhiều điện thoại và máy tính thì lớp, đáp án, bài đã chấm tự đồng bộ; nút ↻ trên thanh tiêu đề để đồng bộ ngay.
 
 ## Xem kết quả ngay trên điện thoại
 
@@ -27,7 +28,9 @@
 1. **CSV kết quả**, đúng định dạng file `quiz-…-full.csv` của ZipGrade, chấm theo từng mã đề. Các file Excel thống kê đang dùng (dán vào sheet DATA) vẫn chạy được.
 2. **Excel thống kê**, quy về một đề gốc:
    - Mỗi lớp một sheet (giống sheet E6): STT, SBD, họ tên, mã đề, điểm, điểm từng phần. Câu đúng ghi `1`, câu sai ghi đáp án học sinh tô (tô đỏ). Phần Đúng/Sai có cột điểm từng câu. Phần trả lời ngắn ghi `C` khi đúng. Kèm số học sinh sai và tỉ lệ sai từng câu, đáp án gốc, điểm trung bình / cao nhất / thấp nhất, phân bố điểm.
+   - Cuối mỗi sheet lớp có bảng **xếp loại**: Xuất sắc (từ 9), Giỏi (8 – dưới 9), Khá (6,5 – dưới 8), Trung bình (5 – dưới 6,5), Yếu (dưới 5).
    - **CHUNG**: cả khối (khi chọn nhiều lớp).
+   - **XẾP LOẠI**: mỗi lớp một dòng và dòng TỔNG: sĩ số, số bài, điểm TB / cao / thấp, số lượng và tỉ lệ từng loại.
    - **XẾP HẠNG LỚP**: tỉ lệ sai Phần 1, từng câu Đúng/Sai, cả phần Đúng/Sai, Phần 3, có xếp hạng (giống TK_CHITIET).
    - **THỐNG KÊ CÂU SAI**: theo đề gốc, gồm đáp án đúng, số bạn sai, % sai, số lượt chọn A/B/C/D, đáp án sai phổ biến nhất.
    - **MÃ ĐỀ**, **DATA**, **DS_LOP**.
@@ -42,7 +45,26 @@
 
 Mẹo chụp: đặt phiếu phẳng trên bàn, đủ sáng, thấy đủ 4 ô vuông đen ở 4 góc.
 
-Dữ liệu lưu trong trình duyệt của máy đang dùng. Vào **Cài đặt → Sao lưu** để lưu file dự phòng hoặc chuyển sang máy khác.
+Dữ liệu lưu trong trình duyệt của máy đang dùng; khi đăng nhập thì được đồng bộ lên tài khoản (Firebase). Ảnh phiếu đã chấm chỉ lưu trên máy đã chụp. Vào **Cài đặt → Sao lưu** để lưu file dự phòng.
+
+Camera không hiện? Mở link bằng **Chrome (Android) / Safari (iPhone)**, không mở trong Zalo/Messenger, và cho phép quyền Camera.
+
+## Bật đồng bộ (làm một lần)
+
+1. Vào https://console.firebase.google.com → *Add project* (tắt Google Analytics cũng được).
+2. *Build → Authentication → Get started → Sign-in method*: bật **Email/Password** (và **Google** nếu muốn). Trong *Settings → Authorized domains* thêm `ntkhang2102.github.io`.
+3. *Build → Firestore Database → Create database* (chọn vùng `asia-southeast1`, *production mode*). Tab **Rules** dán:
+   ```
+   rules_version = '2';
+   service cloud.firestore {
+     match /databases/{db}/documents {
+       match /users/{uid}/{doc=**} {
+         allow read, write: if request.auth != null && request.auth.uid == uid;
+       }
+     }
+   }
+   ```
+4. *Project settings → Your apps → Web (</>)* → đăng ký app → chép đoạn `firebaseConfig` vào `js/firebase-config.js` (thay `null`).
 
 ## Cài lên điện thoại
 
@@ -58,4 +80,5 @@ Mở link bằng Chrome (Android) hoặc Safari (iPhone) → *Thêm vào màn h�
 | `js/report.js` | Chấm điểm, quy về đề gốc, xuất CSV ZipGrade và Excel thống kê |
 | `js/xlsx.js` | Ghi/đọc file .xlsx (không dùng thư viện ngoài) |
 | `js/app.js` | Giao diện |
+| `js/sync.js`, `js/firebase-config.js` | Đồng bộ tài khoản (Firebase) |
 | `js/worker.js`, `sw.js` | Chạy nhận dạng ở luồng riêng; lưu app để dùng offline |
