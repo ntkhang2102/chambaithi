@@ -194,3 +194,14 @@ button, .btn, .chip, .bottomnav a, .scan-btn { -webkit-user-select: none; user-s
 .ps-item { text-align: left; border: 1px solid var(--bd); background: #fff; border-radius: 8px; padding: 9px 10px; font-size: 15px; cursor: pointer; }
 .ps-item:active { background: var(--pri-l); }
 .rp-warn b { color: #b91c1c; }
+
+/* v1.10: chọn nhanh học sinh khi thiếu SBD */
+.rp-pick { background: #fff7ed; border: 1px solid #fdba74; border-radius: 10px; padding: 6px; flex: 0 0 auto; }
+.rp-chips { display: flex; flex-wrap: wrap; gap: 5px; max-height: 96px; overflow: auto; margin-top: 5px; }
+.rp-chip { border: 1px solid var(--bd); background: #fff; border-radius: 99px; padding: 5px 10px; font-size: 14px; font-weight: 600; cursor: pointer; }
+.rp-chip small { font-weight: 400; color: #6b7280; }
+.rp-chip.done { opacity: .5; }
+.rp-chip:active { background: var(--pri-l); }
+td.pk { width: 28px; }
+td.pk input, th input { width: 18px; height: 18px; }
+.topbar .logo { width: 30px; height: 30px; border-radius: 8px; flex: 0 0 auto; }
