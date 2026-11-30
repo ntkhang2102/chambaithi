@@ -42,6 +42,8 @@
     l: [0, 0, 1, 0, 'left'],
     n2: [0, 0, 1, 164, 'center'],
     n2b: [1, 4, 1, 164, 'center'],
+    n2bad: [3, 3, 1, 164, 'center'],
+    n2good: [8, 6, 1, 164, 'center'],
     bad: [3, 3, 1, 0, 'center'],
     warn: [7, 9, 1, 0, 'center'],
     blank: [7, 5, 1, 0, 'center'],

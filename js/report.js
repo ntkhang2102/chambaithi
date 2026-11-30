@@ -312,13 +312,23 @@
           else { var it2 = find(x.b, col); if (it2 && it2.has && !it2.ok) wrong++; }
         });
         // cột CÂU k (Đúng/Sai): tổng điểm cả lớp đạt được ở câu đó
-        rows[3][ci] = col.kind === 'tfq' ? { v: r2(pts), s: 'n2b' } : { v: wrong, s: 'c' };
+        rows[3][ci] = col.kind === 'tfq' ? { v: n ? r2(pts / n) : 0, s: 'n2b' } : { v: wrong, s: 'c' };
         var den = col.kind === 'tfq' ? n * 4 : n;
         var pc = den ? Math.round(wrong * 100 / den) : 0;
         rows[4][ci] = { v: pc, s: pc >= 50 ? 'bad' : pc >= 30 ? 'warn' : 'c' };
         rows[5][ci] = { v: col.kind === 'tfq' ? '' : baseKeyOf(col), s: 'sum' };
       });
       var r0 = 6, scores = [], sums = cfg.map(function () { return 0; });
+      // tô màu điểm: đỏ nếu dưới 5 (quy về thang 10) hoặc thuộc 5 bạn thấp nhất; xanh lá nếu từ 8 trở lên hoặc thuộc 5 bạn cao nhất
+      var maxS0 = maxScore(cfg) || 10, srt = done.map(function (x) { return x.b.score; }).sort(function (a, b) { return a - b; });
+      var lowCut = srt.length >= 10 ? srt[4] : -1, highCut = srt.length >= 10 ? srt[srt.length - 5] : 1e9;
+      var scoreStyle = function (sc) {
+        var t = sc * 10 / maxS0;
+        if (t < 5) return 'n2bad';
+        if (t >= 8 || sc >= highCut) return 'n2good';
+        if (sc <= lowCut) return 'n2bad';
+        return 'n2b';
+      };
       lines.forEach(function (x, i) {
         var row = [], ri = r0 + i, k = 0;
         row[k++] = { v: i + 1, s: 'c' };
@@ -333,7 +343,7 @@
           rows[ri] = row; return;
         }
         var g = x.b;
-        row[k] = { v: g.noKey ? 'Chưa có ĐA' : g.score, s: g.noKey ? 'blank' : 'n2b' };
+        row[k] = { v: g.noKey ? 'Chưa có ĐA' : g.score, s: g.noKey ? 'blank' : scoreStyle(g.score) };
         if (!g.noKey) {
           scores.push(g.score);
           g.parts.forEach(function (p, si) { var v = nParts > 1 ? p.score : p.ok; row[E + 1 + si] = { v: v, s: 'n2' }; sums[si] += v; });
@@ -382,6 +392,7 @@
       });
       if (g0) boxes.push([2, C0 + g0.a, rB, LC]);
       boxes.push([last, E - 1, last, E + nParts]);
+      for (var b5 = r0; b5 < last; b5 += 5) boxes.push([b5, 0, Math.min(b5 + 4, last - 1), LC]); // viền đậm sau mỗi 5 học sinh
       boxes = boxes.concat(tableBoxes(br + 1, br + 1 + BANDS.length, 0, 5, 1));
       heights[3] = heights[4] = heights[5] = 17;
       return { name: name, kind: 'class', rows: rows, merges: merges, cols: widths, freeze: { r: 6, c: E + 1 }, landscape: true, heights: heights, boxes: boxes, zebra: [6, last - 1] };

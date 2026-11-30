@@ -156,6 +156,8 @@ table.xt td.x-h2 { background: #d6e4f0; color: #1f4e79; font-weight: 700; white-
 table.xt td.x-bad { background: #ffc7ce; color: #9c0006; font-weight: 700; }
 table.xt td.x-warn { background: #ffeb9c; color: #9c5700; }
 table.xt td.x-blank { background: #fff2cc; color: #9c5700; }
+table.xt td.x-n2bad { background: #ffc7ce; color: #9c0006; font-weight: 700; }
+table.xt td.x-n2good { background: #c6efce; color: #006100; font-weight: 700; }
 table.xt td.x-good { background: #c6efce; color: #006100; font-weight: 700; }
 table.xt td.x-sum, table.xt td.x-n2b, table.xt td.x-pct { background: #ddebf7; font-weight: 600; }
 table.xt td.x-bold { font-weight: 700; border: 0; }

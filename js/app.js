@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.10.0';
+  var VERSION = '1.11.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -202,8 +202,8 @@
 
   // ---------- Hiển thị bảng thống kê trong app + lưu ảnh ----------
   // Bảng màu dùng chung cho bảng trong app + ảnh PNG (khớp với file Excel)
-  var XFILL = { h: '#1f4e79', h2: '#d6e4f0', bad: '#ffc7ce', warn: '#ffeb9c', blank: '#fff2cc', sum: '#ddebf7', pct: '#ddebf7', n2b: '#ddebf7', good: '#c6efce' };
-  var XINK = { h: '#ffffff', h2: '#1f4e79', bad: '#9c0006', warn: '#9c5700', blank: '#9c5700', good: '#006100', it: '#595959', title: '#1f4e79' };
+  var XFILL = { n2bad: '#ffc7ce', n2good: '#c6efce', h: '#1f4e79', h2: '#d6e4f0', bad: '#ffc7ce', warn: '#ffeb9c', blank: '#fff2cc', sum: '#ddebf7', pct: '#ddebf7', n2b: '#ddebf7', good: '#c6efce' };
+  var XINK = { n2bad: '#9c0006', n2good: '#006100', h: '#ffffff', h2: '#1f4e79', bad: '#9c0006', warn: '#9c5700', blank: '#9c5700', good: '#006100', it: '#595959', title: '#1f4e79' };
   var XZEBRA = { c: 1, l: 1, n2: 1 }, XLINE = '#1f2937';
   function spanMask(E, r, c, sp) {
     var rs = sp ? sp.rs : 1, cs = sp ? sp.cs : 1, m = 0, i;
@@ -214,7 +214,7 @@
   function cellText(v, st) {
     if (v == null) return '';
     if (st === 'pct' && typeof v === 'number') return Math.round(v * 100) + '%';
-    if ((st === 'n2' || st === 'n2b') && typeof v === 'number') return fmt(v);
+    if ((st === 'n2' || st === 'n2b' || st === 'n2bad' || st === 'n2good') && typeof v === 'number') return fmt(v);
     return String(v);
   }
   function sheetLayout(sh) {
@@ -280,13 +280,13 @@
         if (cell == null) continue;
         var sp = L.span[r + ',' + col] || { rs: 1, cs: 1 };
         var x = xs[col], y = ys[ri], w = xs[Math.min(L.nc, col + sp.cs)] - x, hh = ys[Math.min(heights.length, ri + sp.rs)] - y;
-        var bordered = ['h', 'h2', 'c', 'l', 'n2', 'n2b', 'bad', 'warn', 'blank', 'sum', 'pct', 'good'].indexOf(st) >= 0;
+        var bordered = ['h', 'h2', 'c', 'l', 'n2', 'n2b', 'n2bad', 'n2good', 'bad', 'warn', 'blank', 'sum', 'pct', 'good'].indexOf(st) >= 0;
         var fillC = XFILL[st] || (XZEBRA[st] && XLSX.zebraOn(sh, r) ? '#f2f6fa' : null);
         if (fillC) { c.fillStyle = fillC; c.fillRect(x, y, w, hh); }
         if (bordered) { c.strokeStyle = '#b4bcc8'; c.lineWidth = 0.6; c.strokeRect(x + 0.3, y + 0.3, w, hh); }
         var t = cellText(v, st); if (!t) continue;
         c.fillStyle = XINK[st] || '#111';
-        c.font = (st === 'h' || st === 'h2' || st === 'bold' || st === 'sum' || st === 'n2b' || st === 'bad' || st === 'good' ? 'bold ' : '') + (st === 'it' ? 'italic ' : '') + '12px "Times New Roman", serif';
+        c.font = (st === 'h' || st === 'h2' || st === 'bold' || st === 'sum' || st === 'n2b' || st === 'n2bad' || st === 'n2good' || st === 'bad' || st === 'good' ? 'bold ' : '') + (st === 'it' ? 'italic ' : '') + '12px "Times New Roman", serif';
         c.save(); if (bordered) { c.beginPath(); c.rect(x, y, w, hh); c.clip(); }
         var lines = t.split('\n'), center = st !== 'l' && st !== 'bold' && st !== 'it' && st !== '';
         lines.forEach(function (ln, li) {
@@ -1044,7 +1044,7 @@
     var html = '<div class="chips hscroll" style="margin-bottom:10px">' + views.map(function (v) { return '<button class="chip' + (v === cur ? ' on' : '') + '" data-v="' + v.id + '">' + esc(v.label) + '</button>'; }).join('') + '</div>';
     if (cur.id !== 'sum') {
       body.innerHTML = html + '<div class="card" style="padding:8px"><div class="row" style="margin-bottom:6px"><b class="grow small">' + esc(sheetLayout(cur.sh).title) + '</b><button class="btn sm" id="shCopy">&#128203; Copy ảnh</button><button class="btn sm pri" id="shImg">&#128247; Lưu ảnh / Chia sẻ</button></div>' + sheetHtml(cur.sh) +
-        '<div class="small mut" style="margin-top:6px">Vuốt ngang để xem hết các câu. Ô trắng: đúng · ô đỏ: sai (ghi đáp án học sinh tô) hoặc bỏ trống · cột CÂU: điểm câu Đúng/Sai.</div></div>' +
+        '<div class="small mut" style="margin-top:6px">Vuốt ngang để xem hết các câu. Ô trắng: đúng · ô đỏ: sai (ghi đáp án học sinh tô) hoặc bỏ trống · cột CÂU: điểm câu Đúng/Sai (dòng thống kê: điểm TB của lớp). Điểm đỏ: dưới 5 hoặc 5 bạn thấp nhất · xanh: từ 8 hoặc 5 bạn cao nhất.</div></div>' +
         '<div class="grid2"><button class="btn block" id="xls2">&#128202; Tải Excel</button><button class="btn block" id="csv2">&#128190; Tải CSV</button></div>';
       $('#shCopy').onclick = function () { copySheetPng(cur.sh, this); };
       $('#shImg').onclick = function () {
