@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.2.3';
+  var VERSION = '1.3.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -12,7 +12,8 @@
   // ---------- Dữ liệu ----------
   function normalize(d) {
     d = d || {};
-    d.settings = Object.assign({ school: '', thr: 0.33, autoSave: false, sound: true }, d.settings || {});
+    d.settings = Object.assign({ school: '', thr: 0.33, autoSave: true, sound: true }, d.settings || {});
+    if (!d.settings.mig130) { d.settings.autoSave = true; d.settings.mig130 = true; } // từ v1.3: mặc định tự lưu
     d.classes = d.classes || []; d.exams = d.exams || []; d.templates = d.templates || [];
     d.exams.forEach(function (e) { if (!e.classIds) e.classIds = e.classId ? [e.classId] : []; delete e.classId; e.maps = e.maps || {}; e.keys = e.keys || {}; e.results = e.results || []; });
     return d;
@@ -1066,7 +1067,7 @@
     function open(ex, mode, code, files) {
       S.ex = ex; S.T = tplById(ex.tplId); S.mode = mode; S.code = code; S.saved = 0; S.queue = [];
       S.stable = 0; S.last = null; S.waitClear = false; S.showing = false;
-      $('#scanner').hidden = false; $('#scanResult').hidden = true;
+      $('#scanner').hidden = false; $('#scanResult').hidden = true; $('#scanSaved').hidden = true;
       $('#scanExam').textContent = mode === 'key' ? 'Quét phiếu đáp án – mã ' + code : ex.name;
       updCount();
       document.body.style.overflow = 'hidden';
@@ -1099,6 +1100,10 @@
       nv.id = 'video'; nv.muted = true; nv.autoplay = true; nv.playsInline = true;
       nv.setAttribute('playsinline', ''); nv.setAttribute('webkit-playsinline', ''); nv.setAttribute('muted', ''); nv.setAttribute('autoplay', '');
       video.parentNode.replaceChild(nv, video); video = nv;
+    }
+    function iosStandalone() {
+      var st = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+      return !!st && (/iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
     }
     function clog(m) { (S.log = S.log || []).push(m + '@' + ((Date.now() - (S.t0 || Date.now())) / 1000).toFixed(1) + 's'); }
     function camDiag() {
@@ -1170,7 +1175,7 @@
       setTimeout(function () {
         if (!S.stream || video.videoWidth || $('#scanner').hidden) return;
         // lần đầu: tự mở lại một lần với thẻ video mới
-        if (!playVideo.auto) { playVideo.auto = true; restartCam(); return; }
+        if (!playVideo.auto && !iosStandalone()) { playVideo.auto = true; restartCam(); return; }
         camMsg('Camera chưa hiện hình. Chạm “Bật camera” để mở lại, hoặc dùng nút 📷 bên dưới để chụp bằng camera của máy.' + camDiag(), true);
       }, 3000);
     }
@@ -1231,11 +1236,56 @@
         if (S.stable >= 3) captureVideo(); else loop();
       });
     }
+    // Đọc 3 khung hình liên tiếp rồi bỏ phiếu từng ô (giảm lỗi do rung tay, bóng, nhiễu ảnh)
+    function grabFrame() {
+      var cv = document.createElement('canvas'); cv.width = video.videoWidth; cv.height = video.videoHeight;
+      cv.getContext('2d', { willReadFrequently: true }).drawImage(video, 0, 0);
+      return cv;
+    }
     function captureVideo() {
-      var vw = video.videoWidth, vh = video.videoHeight;
-      big.width = vw; big.height = vh;
-      var c = big.getContext('2d', { willReadFrequently: true }); c.drawImage(video, 0, 0);
-      processCanvas(big, true);
+      S.busy = true; S.showing = true; $('#scanSaved').hidden = true;
+      $('#scanHint').textContent = 'Đang chấm…';
+      var frames = [grabFrame()];
+      var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+      var readOne = function (cv) { var id = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height); return run('full', id).then(function (m) { return { cv: cv, r: m && m.result, err: m && m.error }; }); };
+      var outs = [];
+      var p = readOne(frames[0]).then(function (o) { outs.push(o); });
+      [1, 2].forEach(function () {
+        p = p.then(function () { if (!S.stream) return; return wait(90).then(function () { var f = grabFrame(); return readOne(f).then(function (o) { outs.push(o); }); }); });
+      });
+      p.then(function () {
+        S.busy = false;
+        var ok = outs.filter(function (o) { return o.r && o.r.ok; });
+        if (!ok.length) {
+          S.showing = false;
+          var o0 = outs[0] || {};
+          toast(o0.err ? 'Lỗi: ' + o0.err : (o0.r && o0.r.reason) || 'Không đọc được phiếu');
+          S.stable = 0; loop(); return;
+        }
+        var best = vote(ok);
+        beep();
+        showResult(best.r, best.cv, true);
+      });
+    }
+    function vote(list) {
+      if (list.length === 1) return list[0];
+      var maj = function (vals) {
+        var c = {}, best = null, n = 0;
+        vals.forEach(function (v) { var k = JSON.stringify(v == null ? null : v); c[k] = (c[k] || 0) + 1; if (c[k] > n) { n = c[k]; best = k; } });
+        return JSON.parse(best);
+      };
+      var ans = list[0].r.ans.map(function (sec, si) {
+        return sec.map(function (q, qi) {
+          if (Array.isArray(q)) return q.map(function (v, vi) { return maj(list.map(function (o) { var a = o.r.ans[si] && o.r.ans[si][qi]; return a ? a[vi] : null; })); });
+          return maj(list.map(function (o) { return o.r.ans[si] ? o.r.ans[si][qi] : null; }));
+        });
+      });
+      var res = { sbd: maj(list.map(function (o) { return o.r.sbd; })), made: maj(list.map(function (o) { return o.r.made; })), ans: ans };
+      // dùng ảnh / vết đánh dấu của khung khớp với kết quả bỏ phiếu nhất
+      var score = function (o) { var n = 0; if (o.r.sbd === res.sbd) n += 5; if (o.r.made === res.made) n += 5; o.r.ans.forEach(function (sec, si) { sec.forEach(function (q, qi) { if (JSON.stringify(q) === JSON.stringify(ans[si][qi])) n++; }); }); return n; };
+      var pick = list.slice().sort(function (a, b) { return score(b) - score(a); })[0];
+      var r = Object.assign({}, pick.r, res);
+      return { r: r, cv: pick.cv };
     }
     function processCanvas(cv, fromCam) {
       S.busy = true; S.showing = true;
@@ -1297,26 +1347,47 @@
           '<div class="right"><div class="score-big">' + (g.noKey ? '—' : fmt(g.score)) + '</div><div class="small mut">/ ' + fmt(g.max) + '</div></div></div>' +
           (g.noKey ? '' : '<div class="small mut" style="margin:4px 0">' + g.parts.map(function (p, i) { return (T.sections.length > 1 ? 'P' + (i + 1) + ': ' : '') + fmt(p.score) + ' (' + p.ok + '/' + p.tot + ')'; }).join(' · ') + '</div>') +
           (warns.length ? '<div class="warn small">' + warns.map(function (w) { return '⚠ ' + w; }).join('<br>') + '</div>' : '') +
-          '<div class="row" style="margin:10px 0"><button class="btn pri big grow" id="rsSave">Lưu</button><button class="btn big" id="rsSkip">Bỏ qua</button></div>' +
-          '<div id="rsImg"></div><div class="small mut" style="margin-top:4px">Xanh lá: đúng · Đỏ: sai · Xanh dương: đáp án đúng · Tím: SBD/mã đề</div>' };
+          '<div id="rsImg" class="rs-img" title="Chạm để phóng to"></div><div class="small mut" style="margin-top:4px">Xanh lá: đúng · Đỏ: sai · Xanh dương: đáp án đúng · Tím: SBD/mã đề · chạm ảnh để phóng to</div>' };
       }
       function paint() {
         var b = body();
-        box.innerHTML = b.html; box.hidden = false;
+        var saved = (ex.results || []).indexOf(res) >= 0;
+        box.innerHTML = '<div class="rs-scroll">' + b.html + '</div><div class="rs-actions">' +
+          (saved ? '<button class="btn pri big grow" id="rsSave">Lưu sửa đổi</button><button class="btn danger big" id="rsDel">Xoá bài</button><button class="btn big" id="rsSkip">Quét tiếp</button>'
+            : '<button class="btn pri big grow" id="rsSave">Lưu</button><button class="btn big" id="rsSkip">Bỏ qua</button>') + '</div>';
+        box.hidden = false;
         $('#rsImg').appendChild(drawMarks(cv, r.marks, keyOf(b.g)));
+        $('#rsImg').onclick = function () { this.classList.toggle('zoom'); };
+        if (saved) $('#rsDel').onclick = function () { removeRes(); done(false); };
         $('#rsSbd').onchange = function () { res.sbd = this.value.trim(); paint(); };
         $('#rsMade').onchange = function () { res.made = this.value.trim().toUpperCase(); paint(); };
-        $('#rsSave').onclick = function () { commit(b.dup); };
+        $('#rsSave').onclick = function () { commit(b.dup && b.dup !== res ? b.dup : (saved ? res : null)); };
         $('#rsSkip').onclick = function () { done(); };
       }
       function commit(dup) {
-        if (dup) { ex.results = ex.results.filter(function (x) { return x !== dup; }); IDB.del(dup.id); }
-        ex.results = ex.results || []; ex.results.push(res); S.saved++; save();
+        ex.results = ex.results || [];
+        var was = ex.results.indexOf(res) >= 0;
+        if (dup && dup !== res) { ex.results = ex.results.filter(function (x) { return x !== dup; }); IDB.del(dup.id); }
+        ex.results = ex.results.filter(function (x) { return x !== res; }); ex.results.push(res); if (!was) S.saved++; save();
         saveScanImage(res.id, cv, r.marks);
-        toast('Đã lưu SBD ' + (res.sbd || '?')); done(true);
+        done(true);
+        showSaved();
+      }
+      function removeRes() {
+        ex.results = (ex.results || []).filter(function (x) { return x !== res; }); IDB.del(res.id); S.saved = Math.max(0, S.saved - 1); save(); updCount();
+        toast('Đã xoá bài SBD ' + (res.sbd || '?'));
+      }
+      // Thanh báo nhỏ sau khi lưu: không che camera, chấm tiếp được ngay
+      function showSaved() {
+        var g = Report.grade(T, ex, res), s = Report.findStudent(st, res.sbd), el = $('#scanSaved');
+        el.innerHTML = '<div class="grow"><b>✓ ' + (s ? esc(s.ho + ' ' + s.ten) : 'SBD ' + esc(res.sbd || '?')) + '</b><div class="small">SBD ' + esc(res.sbd || '?') + ' · mã ' + esc(res.made || '?') + '</div></div>' +
+          '<div class="score">' + (g.noKey ? '—' : fmt(g.score)) + '</div><button class="btn sm" id="svView">Xem</button><button class="btn sm danger" id="svDel">Xoá</button>';
+        el.hidden = false;
+        $('#svView').onclick = function () { el.hidden = true; S.showing = true; paint(); };
+        $('#svDel').onclick = function () { removeRes(); el.hidden = true; };
       }
       function done(saved) {
-        box.hidden = true; box.innerHTML = ''; S.showing = false; updCount();
+        box.hidden = true; box.innerHTML = ''; S.showing = false; updCount(); $('#scanSaved').hidden = true;
         if (fromCam) { S.waitClear = !!saved || true; S.stable = 0; clearOverlay(); loop(); }
         else nextFile();
       }
@@ -1335,8 +1406,9 @@
       var html = '<h2 style="margin:0 0 6px">Đáp án đọc được</h2><div class="small mut">Mã đề trên phiếu: <b>' + esc(r.made || '—') + '</b></div>' +
         '<label class="f">Lưu vào mã đề</label><input class="in" id="kcCode" value="' + esc(code) + '">' +
         T.sections.map(function (s, i) { return cfg[i].n ? '<div class="small" style="margin-top:6px"><b>' + (T.sections.length > 1 ? 'Phần ' + (i + 1) + ': ' : '') + '</b><code>' + esc(keyToText(T, i, (r.ans[i] || []).slice(0, cfg[i].n))) + '</code></div>' : ''; }).join('') +
-        '<div class="row" style="margin:10px 0"><button class="btn pri big grow" id="kcSave">Lưu đáp án</button><button class="btn big" id="kcSkip">Quét lại</button></div><div id="kcImg"></div>';
-      box.innerHTML = html; box.hidden = false;
+        '<div id="kcImg" class="rs-img"></div>';
+      box.innerHTML = '<div class="rs-scroll">' + html + '</div><div class="rs-actions"><button class="btn pri big grow" id="kcSave">Lưu đáp án</button><button class="btn big" id="kcSkip">Quét lại</button></div>'; box.hidden = false;
+      $('#kcImg').onclick = function () { this.classList.toggle('zoom'); };
       $('#kcImg').appendChild(drawMarks(cv, r.marks, null));
       $('#kcSave').onclick = function () {
         var c = $('#kcCode').value.trim().toUpperCase() || '0';
@@ -1351,7 +1423,15 @@
     }
 
     document.addEventListener('visibilitychange', function () { if (!document.hidden && S.stream) video.play().catch(function () { }); });
-    $('#scanStart').onclick = function () { $('#scanStart').hidden = true; restartCam(); };
+    $('#scanStart').onclick = function () {
+      $('#scanStart').hidden = true;
+      if (S.track && S.track.readyState === 'live') {
+        // gắn lại luồng camera và cho chạy ngay trong lúc chạm (iPhone cần thao tác của người dùng)
+        clog('gắn lại'); video.srcObject = null; video.srcObject = S.stream; video.muted = true;
+        var pp = video.play(); if (pp && pp.catch) pp.catch(function () { });
+        setTimeout(function () { if (S.stream && !video.videoWidth) camMsg('Camera vẫn chưa hiện hình.' + (iosStandalone() ? ' App mở từ màn hình chính trên iPhone đôi khi không dùng được camera trực tiếp – hãy mở bằng <b>Safari</b>, hoặc dùng nút 📷 để chụp từng phiếu.' : '') + camDiag(), true); }, 2500);
+      } else restartCam();
+    };
     $('#scanClose').onclick = function () { if (history.state && history.state.scan) history.back(); else close(); };
     window.addEventListener('popstate', function () { if (!$('#scanner').hidden) close(); });
     $('#scanShot').onclick = function () { if (S.stream && video.videoWidth && !S.showing && !S.busy) captureVideo(); };
