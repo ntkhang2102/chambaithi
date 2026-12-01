@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.12.0';
+  var VERSION = '1.12.1';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -171,20 +171,28 @@
       }
     };
   })();
+  // Màu vòng đánh dấu 1 ô đã tô / ô đáp án. Phần III: cả câu đúng → xanh lá, sai → cam
+  function markColor(b, on, key, res) {
+    var kv = null, mine = b.t === 'mcq' ? b.o : b.v;
+    if (key) { if (b.t === 'mcq') kv = (key[b.s] || [])[b.q]; else if (b.t === 'tf') kv = ((key[b.s] || [])[b.q] || [])[b.sub]; }
+    if (on) {
+      if (b.t === 'sbd' || b.t === 'made') return '#7c3aed';
+      if (b.t === 'short') {
+        var k3 = key && (key[b.s] || [])[b.q];
+        if (!k3 || !res) return '#f59e0b';
+        return Report.shortEq(((res.ans || [])[b.s] || [])[b.q] || '', k3) ? '#16a34a' : '#ea580c';
+      }
+      return kv ? (kv === mine ? '#16a34a' : '#dc2626') : '#f59e0b';
+    }
+    return kv && kv === mine ? '#2563eb' : null;
+  }
   // Vẽ ảnh phiếu kèm vòng đánh dấu đúng/sai theo đáp án hiện tại
-  function drawMarks(src, marks, key) {
+  function drawMarks(src, marks, key, res) {
     var out = document.createElement('canvas'), W = src.width, H = src.height, k = Math.min(1, 900 / Math.max(W, H));
     out.width = Math.round(W * k); out.height = Math.round(H * k);
     var c = out.getContext('2d'); c.drawImage(src, 0, 0, out.width, out.height);
     (marks || []).forEach(function (m) {
-      var b = m.b, color = null, kv = null;
-      if (key) {
-        if (b.t === 'mcq') kv = (key[b.s] || [])[b.q];
-        else if (b.t === 'tf') kv = ((key[b.s] || [])[b.q] || [])[b.sub];
-      }
-      var mine = b.t === 'mcq' ? b.o : b.v;
-      if (m.on) color = (b.t === 'sbd' || b.t === 'made') ? '#7c3aed' : (kv ? (kv === mine ? '#16a34a' : '#dc2626') : (b.t === 'short' ? '#ea580c' : '#f59e0b'));
-      else if (kv && kv === mine) color = '#2563eb';
+      var b = m.b, color = markColor(b, res ? resBubbleOn(res, b, m) : m.on, key, res);
       if (!color) return;
       c.lineWidth = m.on ? 3 : 2; c.strokeStyle = color;
       c.beginPath(); c.arc(m.x * k, m.y * k, Math.max(3, m.r * k * 1.15), 0, Math.PI * 2); c.stroke();
@@ -208,12 +216,12 @@
       return null;
     });
   }
-  function loadScanImage(id, key) {
+  function loadScanImage(id, key, res) {
     return getScanRec(id).then(function (rec) {
       if (!rec || !rec.img) return null;
       return new Promise(function (res) {
         var im = new Image();
-        im.onload = function () { var cv = drawMarks(im, rec.marks, key); URL.revokeObjectURL(im.src); res(cv); };
+        im.onload = function () { var cv = drawMarks(im, rec.marks, key, res); URL.revokeObjectURL(im.src); res(cv); };
         im.onerror = function () { res(null); };
         im.src = URL.createObjectURL(rec.img);
       });
@@ -496,7 +504,7 @@
       var name = $('#fName').value.trim();
       if (!name) { toast('Nhập tên bài kiểm tra'); $('#fName').focus(); return; }
       ex.name = name; ex.classIds = $$('#fClass input').filter(function (c) { return c.checked; }).map(function (c) { return c.value; }); ex.tplId = $('#fTpl').value; ex.cfg = cfg;
-      if (isNew) { ex.id = uid(); D.exams.push(ex); }
+      if (isNew) { ex.id = uid(); if (!Object.keys(ex.keys).length) ex.keys.A = ((tplById(ex.tplId) || {}).sections || []).map(function () { return []; }); D.exams.push(ex); } // luôn có sẵn mã A
       save();
       location.hash = '#/exam/' + ex.id + (isNew ? '/key' : '');
     };
@@ -787,7 +795,7 @@
     if (r.chk === 'ok') return out;
     if (!r.sbd || /\?/.test(r.sbd)) out.push('chưa rõ SBD'); else if (st.length && !s) out.push('ngoài DS');
     if (sameSbd(ex, r).length) out.push('trùng SBD');
-    if (g.noKey) out.push('chưa có ĐA'); else if (g.guessed) out.push('không đọc được mã đề');
+    if (g.noKey) out.push('chưa có ĐA'); else if (g.guessed) out.push(Object.keys(ex.keys || {}).length === 1 ? 'mã đề tô khác mã ' + g.code : 'không đọc được mã đề');
     if (Object.keys(r.sus || {}).length) out.push('ô nghi ngờ');
     var items = (g.items || []).filter(function (it) { return it.type === 'mcq' || it.type === 'tf' || it.type === 'short'; });
     if (items.some(function (it) { return (it.type === 'mcq' || it.type === 'tf') && it.stu && String(it.stu).length > 1; })) out.push('tô nhiều ô');
@@ -861,7 +869,7 @@
       if (i >= list.length) return finish();
       var r = list[i++]; btn.textContent = 'Đang lấy ảnh ' + i + '/' + list.length + '…';
       var g = Report.grade(T, ex, r), s = Report.findStudent(st, r.sbd);
-      loadScanImage(r.id, g.noKey ? null : ex.keys[g.code]).then(function (cv) {
+      loadScanImage(r.id, g.noKey ? null : ex.keys[g.code], r).then(function (cv) {
         if (!cv) { miss++; return next(); }
         cv.toBlob(function (b) {
           if (!b) { miss++; return next(); }
@@ -920,11 +928,7 @@
   }
   function paintResMarks(c, marks, res, key) {
     (marks || []).forEach(function (m) {
-      var b = m.b, color = null, kv = null, on = resBubbleOn(res, b, m);
-      if (key) { if (b.t === 'mcq') kv = (key[b.s] || [])[b.q]; else if (b.t === 'tf') kv = ((key[b.s] || [])[b.q] || [])[b.sub]; }
-      var mine = b.t === 'mcq' ? b.o : b.v;
-      if (on) color = (b.t === 'sbd' || b.t === 'made') ? '#7c3aed' : (kv ? (kv === mine ? '#16a34a' : '#dc2626') : (b.t === 'short' ? '#ea580c' : '#f59e0b'));
-      else if (kv && kv === mine) color = '#2563eb';
+      var b = m.b, color = markColor(b, resBubbleOn(res, b, m), key, res);
       if (!color) return;
       c.lineWidth = Math.max(2, m.r * 0.28); c.strokeStyle = color;
       c.beginPath(); c.arc(m.x, m.y, m.r * 1.2, 0, Math.PI * 2); c.stroke();
@@ -1052,7 +1056,7 @@
       html += '</tbody></table></div>' + (isNew ? '' : '<div id="eImg" style="margin-top:10px"></div>') + '<div class="row" style="margin-top:12px"><button class="btn pri grow" id="eSave">Lưu</button><button class="btn" data-close>Đóng</button>' + (isNew ? '' : '<button class="btn danger" id="eDel">Xoá bài</button>') + '</div>';
       box.innerHTML = html;
       $$('[data-close]', box).forEach(function (b) { b.onclick = function () { $('#modal').hidden = true; }; });
-      if ($('#eImg', box)) loadScanImage(r.id, g.noKey ? null : ex.keys[g.code]).then(function (cv) {
+      if ($('#eImg', box)) loadScanImage(r.id, g.noKey ? null : ex.keys[g.code], r).then(function (cv) {
         var holder = $('#eImg', box); if (!holder) return;
         if (!cv) { holder.innerHTML = '<div class="small mut">Không có ảnh phiếu (bài nhập tay, máy chấm chưa gửi ảnh lên tài khoản, hoặc ảnh đã xoá).</div>'; return; }
         cv.style.width = '100%'; cv.style.borderRadius = '8px'; cv.style.border = '1px solid #e5e7eb';
@@ -1775,9 +1779,12 @@
       var xs = [], ys = [];
       var rmax = 0;
       T.bubbles.forEach(function (b) { xs.push(b.x - b.r, b.x + b.r); ys.push(b.y - b.r, b.y + b.r); rmax = Math.max(rmax, b.r); });
-      var m = rmax * 2.2; // chỉ lấy vùng tô (kèm chút lề cho số câu)
+      var m = rmax * 2.2; // vùng tô kèm chút lề cho số câu
+      // lấy cả phần bên trong 4 ô góc (có Họ tên, Lớp) – để xem tên khi học sinh quên tô SBD
+      var cs2 = (T.cornerSize || 0) / 2;
+      (T.corners || []).forEach(function (p) { xs.push(p[0] - cs2, p[0] + cs2); ys.push(p[1] - cs2, p[1] + cs2); });
       var x0 = Math.min.apply(null, xs) - m, x1 = Math.max.apply(null, xs) + m, y0 = Math.min.apply(null, ys) - m, y1 = Math.max.apply(null, ys) + m;
-      var sc = Math.min(4, 1000 / Math.max(x1 - x0, y1 - y0));
+      var sc = Math.min(4, 1100 / Math.max(x1 - x0, y1 - y0));
       var W = Math.round((x1 - x0) * sc), Hh = Math.round((y1 - y0) * sc);
       var src = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height), sd = src.data, sw = cv.width, sh = cv.height;
       var out = document.createElement('canvas'); out.width = W; out.height = Hh;
@@ -1921,7 +1928,7 @@
         if (!res.sbd || /\?/.test(res.sbd)) warns.push('SBD chưa đọc rõ');
         else if (st.length && !s) warns.push('SBD không có trong DS lớp');
         if (g.noKey) warns.push('chưa có đáp án mã ' + esc(res.made || '?'));
-        else if (g.guessed) warns.push('không đọc được mã đề, tạm dùng mã ' + esc(g.code));
+        else if (g.guessed) warns.push(Object.keys(ex.keys || {}).length === 1 ? 'mã đề tô (' + esc(res.made) + ') khác mã duy nhất – đã chấm theo mã ' + esc(g.code) : 'không đọc được mã đề, tạm dùng mã ' + esc(g.code));
         if (dup) warns.push('tờ này đã chấm trước đó – đã cập nhật bài cũ');
         else if (same.length) warns.push('<b>trùng SBD</b> với ' + same.length + ' bài khác (mã ' + same.map(function (x) { return esc(x.made || '?'); }).join(', ') + ') – vẫn giữ cả hai; nếu là HS khác hãy sửa SBD');
         var multi = 0; g.items.forEach(function (it) { if (it.stu && it.stu.length > 1 && it.type !== 'short') multi++; });
@@ -1936,11 +1943,7 @@
         var c = out.getContext('2d'); c.drawImage(view, 0, 0);
         var marks = rc ? rectMarks(rc, r, res) : r.marks.map(function (m) { return Object.assign({}, m, { on: bubbleOn(res, m.b, m) }); });
         marks.forEach(function (m) {
-          var b = m.b, color = null, kv = null;
-          if (key) { if (b.t === 'mcq') kv = (key[b.s] || [])[b.q]; else if (b.t === 'tf') kv = ((key[b.s] || [])[b.q] || [])[b.sub]; }
-          var mine = b.t === 'mcq' ? b.o : b.v;
-          if (m.on) color = (b.t === 'sbd' || b.t === 'made') ? '#7c3aed' : (kv ? (kv === mine ? '#16a34a' : '#dc2626') : (b.t === 'short' ? '#ea580c' : '#f59e0b'));
-          else if (kv && kv === mine) color = '#2563eb';
+          var b = m.b, color = markColor(b, m.on, key, res);
           if (!color) return;
           c.lineWidth = Math.max(2, m.r * 0.28); c.strokeStyle = color;
           c.beginPath(); c.arc(m.x, m.y, m.r * 1.2, 0, Math.PI * 2); c.stroke();

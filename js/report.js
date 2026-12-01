@@ -29,7 +29,8 @@
   function pickKey(exam, made) {
     var codes = Object.keys(exam.keys || {});
     if (made && exam.keys[made]) return { code: made, key: exam.keys[made] };
-    if (codes.length === 1) return { code: codes[0], key: exam.keys[codes[0]], guessed: true };
+    // Đề chỉ có 1 mã: học sinh thường không tô mã đề → không báo; chỉ báo khi có tô mà khác mã
+    if (codes.length === 1) return { code: codes[0], key: exam.keys[codes[0]], guessed: !!String(made || '').replace(/[?\s]/g, '') };
     return null;
   }
 
