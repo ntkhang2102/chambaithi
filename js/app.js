@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.11.2';
+  var VERSION = '1.12.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -12,7 +12,7 @@
   // ---------- Dữ liệu ----------
   function normalize(d) {
     d = d || {};
-    d.settings = Object.assign({ school: '', thr: 0.33, autoSave: true, sound: true, imgLevel: 40 }, d.settings || {});
+    d.settings = Object.assign({ school: '', thr: 0.33, autoSave: true, sound: true, imgLevel: 40, syncImg: true }, d.settings || {});
     if (!d.settings.mig130) { d.settings.autoSave = true; d.settings.mig130 = true; } // từ v1.3: mặc định tự lưu
     d.classes = d.classes || []; d.exams = d.exams || []; d.templates = d.templates || [];
     d.exams.forEach(function (e) { if (!e.classIds) e.classIds = e.classId ? [e.classId] : []; delete e.classId; e.maps = e.maps || {}; e.keys = e.keys || {}; e.results = e.results || []; });
@@ -158,7 +158,17 @@
       put: function (k, v) { return tx('readwrite', function (st) { return st.put(v, k); }).catch(function () { }); },
       get: function (k) { return tx('readonly', function (st) { return st.get(k); }).catch(function () { return null; }); },
       del: function (k) { return tx('readwrite', function (st) { return st.delete(k); }).catch(function () { }); },
-      clear: function () { return tx('readwrite', function (st) { return st.clear(); }).catch(function () { }); }
+      clear: function () { return tx('readwrite', function (st) { return st.clear(); }).catch(function () { }); },
+      // mã các ảnh trên máy chưa gửi lên tài khoản
+      unsent: function () {
+        return db().then(function (d) {
+          return new Promise(function (res) {
+            var out = [], t = d.transaction('img', 'readonly'), cur = t.objectStore('img').openCursor();
+            cur.onsuccess = function () { var c = cur.result; if (!c) return; if (c.value && c.value.img && !c.value.up) out.push(c.key); c.continue(); };
+            t.oncomplete = function () { res(out); }; t.onerror = function () { res(out); };
+          });
+        }).catch(function () { return []; });
+      }
     };
   })();
   // Vẽ ảnh phiếu kèm vòng đánh dấu đúng/sai theo đáp án hiện tại
@@ -186,10 +196,20 @@
     t.width = Math.round(cv.width * k); t.height = Math.round(cv.height * k);
     t.getContext('2d').drawImage(cv, 0, 0, t.width, t.height);
     var mk = (marks || []).map(function (m) { return { x: m.x * k, y: m.y * k, r: m.r * k, on: m.on, b: m.b }; });
-    t.toBlob(function (blob) { if (blob) IDB.put(id, { img: blob, marks: mk }); }, 'image/jpeg', 0.75);
+    t.toBlob(function (blob) {
+      if (blob) IDB.put(id, { img: blob, marks: mk }).then(function () { if (window.CloudSync) CloudSync.imgSaved(id); });
+    }, 'image/jpeg', 0.75);
+  }
+  // Lấy ảnh phiếu: có trên máy thì dùng luôn, không có thì tải từ tài khoản (nếu đang đăng nhập)
+  function getScanRec(id) {
+    return IDB.get(id).then(function (rec) {
+      if (rec && rec.img) return rec;
+      if (window.CloudSync && CloudSync.user()) return CloudSync.fetchImg(id);
+      return null;
+    });
   }
   function loadScanImage(id, key) {
-    return IDB.get(id).then(function (rec) {
+    return getScanRec(id).then(function (rec) {
       if (!rec || !rec.img) return null;
       return new Promise(function (res) {
         var im = new Image();
@@ -801,6 +821,8 @@
         return '<tr class="click" data-id="' + x.r.id + '"><td class="pk"><input type="checkbox" class="rPk" data-id="' + x.r.id + '"' + (picked[x.r.id] ? ' checked' : '') + '></td><td>' + (i + 1) + '</td><td>' + esc(x.r.sbd || '?') + '</td><td>' + esc(x.name || '') + badges + '</td><td>' + esc(x.g.code || x.r.made || '?') + (x.g.guessed ? '*' : '') + '</td><td class="right"><b>' + (x.g.noKey ? '—' : fmt(x.g.score)) + '</b></td></tr>';
       }).join('') + '</tbody></table></div>' +
       (rows.length ? '<div class="small mut" style="margin-top:6px">Điểm tối đa ' + fmt(max) + '. Bấm vào một dòng để xem lại ảnh phiếu và sửa; bấm ‹ › hoặc vuốt ngang để chuyển bài. Dấu * ở mã đề: không đọc được mã đề, dùng đáp án duy nhất.</div>' : '<div class="empty">Chưa có bài nào.</div>') + '</div>' +
+      (rows.length ? '<div class="card"><b>Ảnh phiếu đã chấm</b><div class="small mut" style="margin:4px 0 8px">Tải ảnh tất cả các bài (kèm vòng đúng/sai) về máy thành 1 file .zip để lưu trữ.' + (window.CloudSync && CloudSync.user() ? ' Khi tài khoản gần đầy, có thể xoá ảnh của bài này trên tài khoản – điểm vẫn giữ nguyên.' : '') + '</div>' +
+        '<div class="grid2"><button class="btn" id="rZip">&#11015; Tải ảnh (.zip)</button>' + (window.CloudSync && CloudSync.user() ? '<button class="btn danger" id="rImgDel">Xoá ảnh trên tài khoản</button>' : '') + '</div></div>' : '') +
       (missing.length ? '<div class="card"><b>Chưa có bài (' + missing.length + ')</b><div class="small mut" style="margin-top:4px">' + missing.map(function (s) { return esc(s.sbd + ' ' + s.ho + ' ' + s.ten); }).join(', ') + '</div></div>' : '');
     $('#rSort').value = sort;
     $('#rSort').onchange = function () { tabResults.sort = this.value; tabResults(ex, T, body); };
@@ -818,10 +840,46 @@
     updPicked();
     $$('tr.click', body).forEach(function (tr) { tr.onclick = function () { openReview(ex, T, order.slice(), order.indexOf(tr.dataset.id), function () { tabResults(ex, T, body); }); }; });
     if ($('#rReview')) $('#rReview').onclick = function () { openReview(ex, T, order.slice(), 0, function () { tabResults(ex, T, body); }); };
+    if ($('#rZip')) $('#rZip').onclick = function () { zipImages(ex, T, this); };
+    if ($('#rImgDel')) $('#rImgDel').onclick = function () {
+      var ids = (ex.results || []).map(function (r) { return r.id; });
+      confirmBox('Xoá ảnh phiếu của ' + ids.length + ' bài “' + esc(ex.name) + '” trên tài khoản? Điểm và kết quả vẫn giữ nguyên; ảnh còn trên máy nào thì máy đó vẫn xem được. Nên “Tải ảnh (.zip)” trước để lưu trữ.', 'Xoá ảnh', true).then(function (ok) {
+        if (!ok) return;
+        CloudSync.deleteImgs(ids).then(function () { toast('Đã xoá ảnh trên tài khoản'); }).catch(function (e) { toast('Không xoá được: ' + (e.message || e), 4000); });
+      });
+    };
     $('#rAdd').onclick = function () {
       var r = { id: uid(), sbd: '', made: Object.keys(ex.keys || {})[0] || '', ans: Templates && emptyAns(T), time: new Date().toISOString(), manual: true };
       editResult(ex, T, r, function () { tabResults(ex, T, body); }, true);
     };
+  }
+  // ---------- Tải ảnh phiếu của cả bài thi thành file .zip ----------
+  function zipImages(ex, T, btn) {
+    var st = studentsOf(ex), list = (ex.results || []).slice(), files = [], miss = 0, i = 0, old = btn.innerHTML, used = {};
+    btn.disabled = true;
+    function next() {
+      if (i >= list.length) return finish();
+      var r = list[i++]; btn.textContent = 'Đang lấy ảnh ' + i + '/' + list.length + '…';
+      var g = Report.grade(T, ex, r), s = Report.findStudent(st, r.sbd);
+      loadScanImage(r.id, g.noKey ? null : ex.keys[g.code]).then(function (cv) {
+        if (!cv) { miss++; return next(); }
+        cv.toBlob(function (b) {
+          if (!b) { miss++; return next(); }
+          b.arrayBuffer().then(function (buf) {
+            var nm = safeName((r.sbd || 'khong-SBD') + '_' + (s ? s.ho + ' ' + s.ten : (r.name || '')) + '_' + (g.code || r.made || '') + '_' + (g.noKey ? '' : fmt(g.score) + 'd'));
+            var base = nm, n = 2; while (used[nm]) nm = base + '_' + n++; used[nm] = 1;
+            files.push({ name: nm + '.jpg', data: new Uint8Array(buf) }); next();
+          });
+        }, 'image/jpeg', 0.85);
+      }).catch(function () { miss++; next(); });
+    }
+    function finish() {
+      btn.disabled = false; btn.innerHTML = old;
+      if (!files.length) { toast('Không có ảnh phiếu nào để tải'); return; }
+      download(new Blob([XLSX.zip(files)], { type: 'application/zip' }), safeName(ex.name) + '_anh-phieu.zip');
+      toast('Đã tải ' + files.length + ' ảnh' + (miss ? ' · ' + miss + ' bài không có ảnh' : ''), 3500);
+    }
+    next();
   }
   // ---------- Trùng SBD: một SBD có thể có nhiều bài (làm nhiều mã đề, hoặc học sinh tô trùng SBD) ----------
   function flatAns(r) { var o = []; (r.ans || []).forEach(function (sec) { (sec || []).forEach(function (q) { if (Array.isArray(q)) q.forEach(function (v) { o.push(v || ''); }); else o.push(q || ''); }); }); return o; }
@@ -886,7 +944,7 @@
       if (!cur) { ids.splice(i, 1); if (!ids.length) return close(); return go(Math.min(i, ids.length - 1)); }
       var my = ++token;
       paint();
-      IDB.get(cur.id).then(function (rec) {
+      getScanRec(cur.id).then(function (rec) {
         if (my !== token) return;
         if (!rec || !rec.img) { imgRec = false; paint(); return; }
         var im = new Image();
@@ -918,7 +976,7 @@
         '<button class="btn sm' + (res.chk === 'ok' ? ' pri' : '') + '" id="rvOk" title="Đã kiểm tra xong – bỏ khỏi danh sách cần xem lại">&#10003; Đã xem</button></div></div>' +
         '<div class="right"><div class="score-big">' + (g.noKey ? '—' : fmt(g.score)) + '</div><div class="small mut">' + (g.noKey ? '' : g.parts.map(function (p) { return p.ok + '/' + p.tot; }).join(' · ')) + '</div></div></div>' +
         (warns.length ? '<div class="rp-warn">⚠ ' + warns.join(' · ') + '</div>' : '') +
-        '<div class="rp-img" id="rvImg">' + (imgRec === false ? '<div class="small mut center">Không có ảnh phiếu (bài nhập tay, chấm trên máy khác, hoặc từ bản cũ).<br>Vẫn sửa được bằng nút “Sửa chi tiết”.</div>' : (imgRec ? '' : '<div class="small mut">Đang mở ảnh…</div>')) + '</div>' +
+        '<div class="rp-img" id="rvImg">' + (imgRec === false ? '<div class="small mut center">Không có ảnh phiếu (bài nhập tay, máy chấm bài chưa gửi ảnh lên tài khoản, hoặc ảnh đã xoá).<br>Vẫn sửa được bằng nút “Sửa chi tiết”.</div>' : (imgRec ? '' : '<div class="small mut">Đang mở ảnh…</div>')) + '</div>' +
         (tl ? '<div class="rp-tl"><b>P.III</b>' + tl + '</div>' : '') +
         '<div class="rp-act"><button class="btn sm danger" id="rvDel">Xoá</button><button class="btn sm" id="rvEdit">Sửa chi tiết</button><span class="grow"></span><button class="btn sm" id="rvPrev2"' + (idx ? '' : ' disabled') + '>‹ Trước</button><button class="btn sm pri" id="rvNext2"' + (idx < ids.length - 1 ? '' : ' disabled') + '>Sau ›</button></div>' +
         '</div>';
@@ -996,7 +1054,7 @@
       $$('[data-close]', box).forEach(function (b) { b.onclick = function () { $('#modal').hidden = true; }; });
       if ($('#eImg', box)) loadScanImage(r.id, g.noKey ? null : ex.keys[g.code]).then(function (cv) {
         var holder = $('#eImg', box); if (!holder) return;
-        if (!cv) { holder.innerHTML = '<div class="small mut">Không có ảnh phiếu (bài nhập tay hoặc chấm trên máy khác).</div>'; return; }
+        if (!cv) { holder.innerHTML = '<div class="small mut">Không có ảnh phiếu (bài nhập tay, máy chấm chưa gửi ảnh lên tài khoản, hoặc ảnh đã xoá).</div>'; return; }
         cv.style.width = '100%'; cv.style.borderRadius = '8px'; cv.style.border = '1px solid #e5e7eb';
         holder.innerHTML = '<div class="small mut" style="margin-bottom:4px">Ảnh phiếu đã chấm · Xanh lá: đúng · Đỏ: sai · Xanh dương: đáp án đúng</div>'; holder.appendChild(cv);
       });
@@ -1364,7 +1422,7 @@
       '</div>' + syncCard() + '<div class="card"><h2>Dữ liệu</h2><div class="small mut">Mọi dữ liệu chỉ lưu trên máy này (' + Math.round(size / 1024) + ' KB). Nên tải bản sao lưu định kỳ.</div>' +
       '<div class="grid2" style="margin-top:10px"><button class="btn" id="sBak">&#11015; Sao lưu</button><label class="btn">&#11014; Khôi phục<input type="file" id="sRes" accept=".json" hidden></label></div>' +
       '<button class="btn danger block" id="sClr" style="margin-top:10px">Xoá toàn bộ dữ liệu</button></div>' +
-      '<div class="card small mut">Chấm Bài Thi v' + VERSION + ' · Chấm phiếu BGD &amp; ZipGrade bằng camera · Chạy hoàn toàn trên trình duyệt, không gửi ảnh lên mạng.</div>';
+      '<div class="card small mut">Chấm Bài Thi v' + VERSION + ' · Chấm phiếu BGD &amp; ZipGrade bằng camera · Chạy trên trình duyệt; ảnh phiếu chỉ gửi lên tài khoản của bạn khi bật đồng bộ.</div>';
     bindSync();
     $('#sThr').oninput = function () { s.thr = +this.value / 100; $('#thrV').textContent = this.value + '%'; save(); };
     $('#sLv').oninput = function () { s.imgLevel = +this.value; $('#lvV').textContent = this.value + '%'; save(); };
@@ -2069,7 +2127,8 @@
         '<button class="btn block sm" id="syG" style="margin-top:8px">Hoặc đăng nhập bằng Google</button>';
     } else {
       h += '<div class="row"><div class="grow"><b>' + esc(u.name || u.email) + '</b><div class="small mut">' + esc(u.email || '') + '</div></div><div class="small right">' + badge + '</div></div>' +
-        '<div class="small mut" style="margin-top:6px">Lần đồng bộ gần nhất: ' + ago + (CS.pendingCount() ? ' · còn ' + CS.pendingCount() + ' thay đổi chưa gửi' : '') + '. Ảnh phiếu đã chấm chỉ lưu trên máy đã chụp.</div>' +
+        '<div class="small mut" style="margin-top:6px">Lần đồng bộ gần nhất: ' + ago + (CS.pendingCount() ? ' · còn ' + CS.pendingCount() + ' thay đổi chưa gửi' : '') + (CS.imgPending() ? ' · đang gửi ' + CS.imgPending() + ' ảnh phiếu' : '') + '.</div>' +
+        '<label class="chk small" style="margin-top:8px"><input type="checkbox" id="syImg"' + (D.settings.syncImg !== false ? ' checked' : '') + '> Đồng bộ cả ảnh phiếu đã chấm (ảnh nén nhỏ, máy khác mở bài nào mới tải ảnh bài đó)</label>' +
         '<div class="grid2" style="margin-top:10px"><button class="btn" id="syNow">&#8635; Đồng bộ ngay</button><button class="btn" id="syOut">Đăng xuất</button></div>';
     }
     if (st.status === 'err' && st.msg) h += '<div class="bad small" style="margin-top:8px">' + esc(st.msg) + '</div>';
@@ -2090,6 +2149,7 @@
     if ((b = $('#syReg'))) b.onclick = function () { cred(true); };
     if ((b = $('#syP'))) b.onkeydown = function (e) { if (e.key === 'Enter') cred(false); };
     if ((b = $('#syG'))) b.onclick = function () { CS.signIn().catch(function () { }).then(refreshSyncCard); };
+    if ((b = $('#syImg'))) b.onchange = function () { D.settings.syncImg = this.checked; save(); if (this.checked) CS.syncNow(); };
     if ((b = $('#syNow'))) b.onclick = function () { CS.syncNow().then(function () { toast('Đã đồng bộ'); }); };
     if ((b = $('#syOut'))) b.onclick = function () {
       confirmBox('Đăng xuất? Dữ liệu vẫn giữ trên máy này và trên tài khoản, nhưng không tự đồng bộ nữa.', 'Đăng xuất').then(function (ok) { if (ok) CS.signOut().then(refreshSyncCard); });
@@ -2122,7 +2182,12 @@
       $('#btnSync').classList.add('spin');
       CloudSync.syncNow().then(function () { toast(CloudSync.state().status === 'err' ? CloudSync.state().msg : 'Đã đồng bộ'); });
     };
-    CloudSync.init({ get: function () { return D; }, applied: syncApplied });
+    CloudSync.init({
+      get: function () { return D; }, applied: syncApplied,
+      imgGet: IDB.get, imgPut: IDB.put, imgDel: IDB.del, imgKeys: IDB.unsent,
+      imgSyncOn: function () { return D.settings.syncImg !== false; },
+      examOf: function (rid) { for (var i = 0; i < D.exams.length; i++) if ((D.exams[i].results || []).some(function (r) { return r.id === rid; })) return D.exams[i].id; return null; }
+    });
     window.addEventListener('hashchange', function () { syncRenderPending = false; });
     document.addEventListener('focusout', function () { if (syncRenderPending && $('#scanner').hidden && $('#modal').hidden) { syncRenderPending = false; setTimeout(render, 50); } });
   }

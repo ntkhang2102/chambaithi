@@ -67,6 +67,8 @@ Camera không hiện? Mở link bằng **Chrome (Android) / Safari (iPhone)**, k
    ```
 4. *Project settings → Your apps → Web (</>)* → đăng ký app → chép đoạn `firebaseConfig` vào `js/firebase-config.js` (thay `null`).
 
+Ảnh phiếu đã chấm cũng được đồng bộ: mỗi ảnh nén thành ảnh xám ~60–80 KB, lưu ở `users/{uid}/imgs/{mã bài}` (Rules ở trên đã bao gồm). Máy khác chỉ tải ảnh khi mở xem bài đó. Trong tab *Kết quả* có nút **Tải ảnh (.zip)** và **Xoá ảnh trên tài khoản** (giữ điểm) khi hạn mức miễn phí 1 GB của Firestore gần đầy. Tắt được ở *Cài đặt → Đồng bộ*.
+
 ## Cài lên điện thoại
 
 Mở link bằng Chrome (Android) hoặc Safari (iPhone) → *Thêm vào màn hình chính*. App dùng được cả khi không có mạng.

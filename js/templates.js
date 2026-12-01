@@ -54,7 +54,7 @@
       ],
       bubbles: b,
       deco: {
-        title: [400, 66, 'PHIẾU TRẢ LỜI TRẮC NGHIỆM', 22],
+        title: [305, 66, 'PHIẾU TRẢ LỜI TRẮC NGHIỆM', 22], // lệch trái: tránh ô định vị ở (566.5, 48)
         texts: [[612, 80, '7. Số báo danh', 12], [714, 80, '8. Mã đề thi', 12], [60, 112, 'Họ và tên: ................................................................', 14],
           [60, 140, 'Lớp: ...................    Bài thi: ..............................................', 14], [60, 168, 'Ngày thi: ......../......../20......', 14],
           [85, 394, 'PHẦN I', 13, 1], [85, 620, 'PHẦN II', 13, 1], [85, 768, 'PHẦN III', 13, 1]],
@@ -89,7 +89,7 @@
       bubbles: b,
       deco: {
         title: [273, 55, 'PHIẾU TRẢ LỜI TRẮC NGHIỆM', 17],
-        texts: [[120, 186, 'HỌ VÀ TÊN:', 8], [330, 186, 'LỚP:', 8], [120, 207, 'NGÀY THI:', 8], [235, 207, 'MÔN THI:', 8], [325, 207, 'MÃ ĐỀ:', 8], [158, 222, 'Số Báo Danh', 8], [88, 236, 'Mã Đề', 7]],
+        texts: [[122, 186, 'HỌ VÀ TÊN:', 8, 0, 'start'], [330, 186, 'LỚP:', 8], [122, 207, 'NGÀY THI:', 8, 0, 'start'], [235, 207, 'MÔN THI:', 8], [325, 207, 'MÃ ĐỀ:', 8], [158, 222, 'Số Báo Danh', 8], [88, 236, 'Mã Đề', 7]],
         rects: [[116, 172, 294, 40], [74, 228, 28, 144], [124, 224, 68, 230]]
       }
     };
@@ -138,7 +138,7 @@
       bubbles: b,
       deco: {
         title: [233, 40, 'PHIẾU TRẢ LỜI TRẮC NGHIỆM', 15],
-        texts: [[56, 89, 'HỌ VÀ TÊN', 7], [258, 89, 'LỚP:', 7], [330, 89, 'MÔN THI:', 7], [372, 455, 'SỐ BÁO DANH', 7], [252, 637, 'MÃ ĐỀ', 7]],
+        texts: [[56, 90, 'HỌ VÀ TÊN', 7, 0, 'start'], [258, 90, 'LỚP:', 7], [330, 90, 'MÔN THI:', 7], [397, 461, 'SỐ BÁO DANH', 7], [252, 637, 'MÃ ĐỀ', 7]],
         rects: [[52, 78, 380, 20], [52, 470, 100, 175], [367, 465, 60, 182], [302, 627, 58, 20]]
       }
     };
@@ -191,9 +191,10 @@
     if (d.title) o.push('<text x="' + d.title[0] + '" y="' + d.title[1] + '" font-size="' + d.title[3] + '" font-weight="bold" text-anchor="middle">' + esc(d.title[2]) + '</text>');
     (d.rects || []).forEach(function (r) { o.push('<rect x="' + r[0] + '" y="' + r[1] + '" width="' + r[2] + '" height="' + r[3] + '" fill="none" stroke="' + ink + '" stroke-width="0.8"/>'); });
     (d.texts || []).forEach(function (t) {
-      o.push('<text x="' + t[0] + '" y="' + t[1] + '" font-size="' + t[3] + '"' + (t[4] ? ' font-weight="bold"' : '') + (t[2].length < 16 && !t[4] ? ' text-anchor="middle"' : '') + '>' + esc(t[2]) + '</text>');
+      var anc = t[5] || (t[2].length < 16 && !t[4] ? 'middle' : 'start');
+      o.push('<text x="' + t[0] + '" y="' + t[1] + '" font-size="' + t[3] + '"' + (t[4] ? ' font-weight="bold"' : '') + ' text-anchor="' + anc + '">' + esc(t[2]) + '</text>');
     });
-    if (opts.examName) o.push('<text x="' + (W / 2) + '" y="' + (d.title[1] + d.title[3] * 0.9) + '" font-size="' + (d.title[3] * 0.55) + '" text-anchor="middle">' + esc(opts.examName) + '</text>');
+    if (opts.examName) o.push('<text x="' + d.title[0] + '" y="' + (d.title[1] + d.title[3] * 0.9) + '" font-size="' + (d.title[3] * 0.55) + '" text-anchor="middle">' + esc(opts.examName) + '</text>');
     // nhãn câu hỏi
     var labels = {};
     T.bubbles.forEach(function (b) {

@@ -234,7 +234,7 @@
     });
   }
 
-  var api = { write: write, read: read, colName: colName, edges: edges, zebraOn: zebraOn };
+  var api = { zip: zip, write: write, read: read, colName: colName, edges: edges, zebraOn: zebraOn };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.XLSX = api;
 })(this);

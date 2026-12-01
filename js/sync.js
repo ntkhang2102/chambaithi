@@ -1,6 +1,8 @@
 /* Đồng bộ dữ liệu giữa các máy qua tài khoản Google (Firebase Auth + Firestore).
    Mỗi lớp / bài thi / mẫu phiếu / bài làm là một bản ghi riêng: users/{uid}/items/{khoá}.
-   Máy nào sửa sau thì bản đó được giữ. Ảnh phiếu đã chấm chỉ lưu trên máy đã chụp. */
+   Máy nào sửa sau thì bản đó được giữ.
+   Ảnh phiếu đã chấm: nén nhỏ (ảnh xám, cạnh dài ≤ 1000 px) rồi lưu ở users/{uid}/imgs/{mã bài làm}.
+   Máy khác chỉ tải ảnh về khi mở xem bài đó (không tải hàng loạt) để tiết kiệm hạn mức miễn phí. */
 (function (root) {
   'use strict';
   var SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
@@ -75,7 +77,7 @@
       if (!ex) { if (val != null) pending[key] = val; else delete pending[key]; return false; }
       ex.results = ex.results || [];
       for (i = 0; i < ex.results.length; i++) if (ex.results[i].id === p[2]) break;
-      if (val == null) { if (i < ex.results.length) ex.results.splice(i, 1); }
+      if (val == null) { if (i < ex.results.length) ex.results.splice(i, 1); if (A.imgDel) A.imgDel(p[2]); }
       else if (i < ex.results.length) ex.results[i] = val; else ex.results.push(val);
       return true;
     }
@@ -112,13 +114,14 @@
   // ---- Gửi lên / tải về ----
   function col() { return db.collection('users').doc(user.uid).collection('items'); }
   function docId(k) { return k.replace(/\//g, '_'); }
+  function imgCol() { return db.collection('users').doc(user.uid).collection('imgs'); }
   function push() {
     if (!db || !user) return Promise.resolve();
     var keys = Object.keys(meta.dirty || {});
     if (!keys.length) { done(); return Promise.resolve(); }
     var ents = entities(A.get());
     setState('sync', 'Đang gửi ' + keys.length + ' thay đổi…');
-    var chunks = []; for (var i = 0; i < keys.length; i += 400) chunks.push(keys.slice(i, i + 400));
+    var chunks = []; for (var i = 0; i < keys.length; i += 240) chunks.push(keys.slice(i, i + 240)); // mỗi lô ≤ 480 thao tác (kèm xoá ảnh)
     var TS = fb.firestore.FieldValue.serverTimestamp();
     return chunks.reduce(function (p, ch) {
       return p.then(function () {
@@ -126,6 +129,7 @@
         ch.forEach(function (k) {
           var e = ents[k], rec = { k: k, upd: meta.upd[k] || Date.now(), ts: TS };
           if (e) { rec.j = ser(k, e); rec.del = false; } else { rec.j = ''; rec.del = true; }
+          if (!e && /^res:/.test(k)) b.delete(imgCol().doc(docId(k.split(':')[2]))); // bài bị xoá → xoá luôn ảnh trên tài khoản
           if (rec.j.length > 950000) { console.warn('Bản ghi quá lớn, bỏ qua', k); return; }
           b.set(col().doc(docId(k)), rec);
         });
@@ -187,7 +191,105 @@
       meta.lastTs = maxTs; saveMeta();
       touch(1);
       return push();
-    }).then(listen).catch(fail);
+    }).then(listen).then(function () { setTimeout(scanUnsent, 3000); }).catch(fail);
+  }
+
+  // ---- Ảnh phiếu đã chấm ----
+  var IMG_MAX = 1000, IMG_Q = 0.6;
+  var imgQ = [], imgBusy = false, imgT = {}, imgRetry = null;
+  function imgOn() { return !!(A && (!A.imgSyncOn || A.imgSyncOn())); }
+  function r1(v) { return Math.round(v * 10) / 10; }
+  function gz(str) {
+    if (!root.CompressionStream) return Promise.resolve(null);
+    try { return new Response(new Blob([str]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer().then(function (b) { return new Uint8Array(b); }).catch(function () { return null; }); } catch (e) { return Promise.resolve(null); }
+  }
+  function gunzip(u8) {
+    if (!root.DecompressionStream) return Promise.reject(new Error('no gzip'));
+    return new Response(new Blob([u8]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+  }
+  function loadImg(blob) {
+    return new Promise(function (res, rej) {
+      var im = new Image();
+      im.onload = function () { URL.revokeObjectURL(im.src); res(im); };
+      im.onerror = function () { URL.revokeObjectURL(im.src); rej(new Error('ảnh lỗi')); };
+      im.src = URL.createObjectURL(blob);
+    });
+  }
+  // Nén ảnh để gửi lên: thu nhỏ, chuyển ảnh xám, JPEG chất lượng vừa phải (~40–80 KB/ảnh)
+  function packImg(rec) {
+    return loadImg(rec.img).then(function (im) {
+      var W = im.naturalWidth, H = im.naturalHeight, k = Math.min(1, IMG_MAX / Math.max(W, H));
+      var cv = document.createElement('canvas'); cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+      var c = cv.getContext('2d'); c.drawImage(im, 0, 0, cv.width, cv.height);
+      var d = c.getImageData(0, 0, cv.width, cv.height), p = d.data;
+      for (var i = 0; i < p.length; i += 4) { var g = (p[i] * 0.3 + p[i + 1] * 0.59 + p[i + 2] * 0.11) | 0; p[i] = p[i + 1] = p[i + 2] = g; }
+      c.putImageData(d, 0, 0);
+      var marks = JSON.stringify((rec.marks || []).map(function (m) { return { x: r1(m.x * k), y: r1(m.y * k), r: r1(m.r * k), on: m.on ? 1 : 0, b: m.b }; }));
+      return Promise.all([
+        new Promise(function (res, rej) { cv.toBlob(function (b) { b ? res(b) : rej(new Error('không nén được ảnh')); }, 'image/jpeg', IMG_Q); }),
+        gz(marks)
+      ]).then(function (a) {
+        return a[0].arrayBuffer().then(function (buf) {
+          var o = { b: fb.firestore.Blob.fromUint8Array(new Uint8Array(buf)), w: cv.width, h: cv.height, at: Date.now() };
+          if (a[1]) { o.mz = fb.firestore.Blob.fromUint8Array(a[1]); } else o.m = marks;
+          return o;
+        });
+      });
+    });
+  }
+  function queueImg(id) {
+    if (!id || imgQ.indexOf(id) >= 0) return;
+    imgQ.push(id); runImgQ();
+  }
+  function runImgQ() {
+    if (imgBusy || !db || !user || !imgOn() || !navigator.onLine || !imgQ.length) return;
+    imgBusy = true;
+    var id = imgQ[0];
+    A.imgGet(id).then(function (rec) {
+      if (!rec || !rec.img || rec.up) return null;
+      var exId = A.examOf && A.examOf(id);
+      if (!exId) return null; // bài chưa lưu hoặc đã xoá
+      return packImg(rec).then(function (o) {
+        o.k = id; o.ex = exId; o.ts = fb.firestore.FieldValue.serverTimestamp();
+        return imgCol().doc(docId(id)).set(o);
+      }).then(function () {
+        // đánh dấu đã gửi (chỉ khi ảnh trên máy chưa bị thay trong lúc gửi)
+        return A.imgGet(id).then(function (cur) { if (cur && cur.img === rec.img) { cur.up = 1; return A.imgPut(id, cur); } });
+      });
+    }).then(function () {
+      imgQ.shift(); imgBusy = false; notify(); runImgQ();
+    }, function (e) {
+      console.warn('Gửi ảnh lỗi', e); imgBusy = false;
+      if (e && e.code === 'permission-denied') { imgQ.shift(); }
+      clearTimeout(imgRetry); imgRetry = setTimeout(runImgQ, 20000);
+    });
+  }
+  function notify() { listeners.forEach(function (f) { try { f(state); } catch (e) { } }); }
+  // Tìm các ảnh trên máy chưa gửi (VD chấm lúc chưa đăng nhập / mất mạng / bản cũ)
+  function scanUnsent() {
+    if (!A || !A.imgKeys || !imgOn()) return;
+    A.imgKeys().then(function (keys) { (keys || []).forEach(function (k) { if (A.examOf && A.examOf(k)) queueImg(k); }); });
+  }
+  function decodeImg(d) {
+    var img = new Blob([d.b.toUint8Array()], { type: 'image/jpeg' });
+    var mp = d.mz ? gunzip(d.mz.toUint8Array()) : Promise.resolve(d.m || '[]');
+    return mp.then(function (t) { return JSON.parse(t); }).catch(function () { return []; }).then(function (marks) { return { img: img, marks: marks, up: 1, cloud: 1 }; });
+  }
+  // Tải ảnh của 1 bài từ tài khoản (khi máy này không có), lưu đệm vào máy
+  function fetchImg(id) {
+    if (!db || !user) return Promise.resolve(null);
+    return imgCol().doc(docId(id)).get().then(function (snap) {
+      if (!snap.exists) return null;
+      return decodeImg(snap.data()).then(function (rec) { if (A.imgPut) A.imgPut(id, rec); return rec; });
+    }).catch(function (e) { console.warn('Tải ảnh lỗi', e); return null; });
+  }
+  // Xoá ảnh trên tài khoản của các bài (giữ nguyên điểm)
+  function deleteImgs(ids) {
+    if (!db || !user) return Promise.reject(new Error('Chưa đăng nhập'));
+    var chunks = []; for (var i = 0; i < ids.length; i += 400) chunks.push(ids.slice(i, i + 400));
+    return chunks.reduce(function (p, ch) {
+      return p.then(function () { var b = db.batch(); ch.forEach(function (id) { b.delete(imgCol().doc(docId(id))); }); return b.commit(); });
+    }, Promise.resolve());
   }
 
   // ---- Nạp Firebase ----
@@ -242,7 +344,7 @@
       if (!api.configured()) { setState('none'); return; }
       if (!navigator.onLine) setState(meta.uid ? 'offline' : 'out');
       ensureSdk().catch(function (e) { setState('err', e.message); });
-      root.addEventListener('online', function () { if (user) { push(); listen(); } });
+      root.addEventListener('online', function () { if (user) { push(); listen(); runImgQ(); } });
       root.addEventListener('offline', function () { if (user) setState('offline'); });
       document.addEventListener('visibilitychange', function () { if (!document.hidden && user && db) { touch(); push().then(listen); } });
     },
@@ -270,7 +372,15 @@
       if (!fb) return Promise.resolve();
       return push().then(function () { return fb.auth().signOut(); }).then(function () { resetMeta(null); setState('out'); });
     },
-    syncNow: function () { if (!user) return Promise.resolve(); touch(); return push().then(listen); },
+    syncNow: function () { if (!user) return Promise.resolve(); touch(); scanUnsent(); return push().then(listen); },
+    // Ảnh phiếu: app gọi sau mỗi lần lưu ảnh; gửi sau vài giây (gom các lần sửa liên tiếp)
+    imgSaved: function (id) {
+      if (!meta.uid) return;
+      clearTimeout(imgT[id]); imgT[id] = setTimeout(function () { delete imgT[id]; queueImg(id); }, 4000);
+    },
+    fetchImg: fetchImg,
+    deleteImgs: deleteImgs,
+    imgPending: function () { return imgQ.length + Object.keys(imgT).length; },
     user: function () { return user ? { email: user.email, name: user.displayName, photo: user.photoURL } : null; },
     state: function () { return state; },
     pendingCount: function () { return Object.keys(meta.dirty || {}).length; },
