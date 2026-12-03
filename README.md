@@ -20,14 +20,17 @@
 ## Xem kết quả ngay trên điện thoại
 
 - Tab **Thống kê** có các mục *Tổng quan*, *Bảng điểm* (giống sheet E6), *Cả khối*, *Xếp hạng lớp* và *Câu sai*, xem trực tiếp trong app. Bảng vuốt ngang được, cột tên luôn hiện.
-- Nút **Lưu ảnh / Chia sẻ** xuất bảng thành ảnh PNG để gửi Zalo/Messenger.
+- Nút **Lưu ảnh / Chia sẻ** xuất bảng thành ảnh PNG giống hệt file Excel (cột, màu, khung, cỡ chữ) để gửi Zalo/Messenger.
+- Nút **In** in thẳng bảng ra giấy A4 (đúng hướng ngang/dọc, bảng dài tự chia trang và lặp lại dòng tiêu đề), không cần tải file.
+- *Tổng quan* có **biểu đồ cột xếp loại** (số học sinh và tỉ lệ từng loại).
+- Danh sách bài thi **phân loại theo Môn** (chọn môn khi tạo bài; bài cũ tự nhận môn theo tên).
 - **Xem lại từng bài**: tab *Kết quả* → bấm vào học sinh hoặc *Xem lại từng bài*: ảnh phiếu đã nắn thẳng, chạm ô để sửa Phần I/II, sửa Phần III (có đáp án bên dưới), bấm ‹ › hoặc vuốt ngang để chuyển bài.
 - Mỗi bài chấm bằng camera được lưu kèm **ảnh phiếu đã đánh dấu** (xanh lá: đúng, đỏ: sai, xanh dương: đáp án đúng). Bấm vào học sinh ở tab *Kết quả* để xem lại.
 
 ## Kết quả xuất ra
 
 1. **CSV kết quả**, đúng định dạng file `quiz-…-full.csv` của ZipGrade, chấm theo từng mã đề. Các file Excel thống kê đang dùng (dán vào sheet DATA) vẫn chạy được.
-2. **Excel thống kê**, quy về một đề gốc:
+2. **Excel thống kê**, quy về một đề gốc. Các sheet kết quả đều dùng **hàm Excel lấy từ sheet DATA** (và bảng thứ tự câu ở sheet MÃ ĐỀ): sửa đáp án học sinh, đáp án đúng hay dán lại dữ liệu ZipGrade vào DATA thì bảng điểm, câu sai, xếp loại, xếp hạng tự tính lại. Mỗi sheet in vừa khổ A4:
    - Mỗi lớp một sheet (giống sheet E6): STT, SBD, họ tên, mã đề, điểm, điểm từng phần. Câu đúng ghi `1`, câu sai ghi đáp án học sinh tô (tô đỏ). Phần Đúng/Sai có cột điểm từng câu. Phần trả lời ngắn ghi `C` khi đúng. Kèm số học sinh sai và tỉ lệ sai từng câu, đáp án gốc, điểm trung bình / cao nhất / thấp nhất, phân bố điểm.
    - Cuối mỗi sheet lớp có bảng **xếp loại**: Xuất sắc (từ 9), Giỏi (8 – dưới 9), Khá (6,5 – dưới 8), Trung bình (5 – dưới 6,5), Yếu (dưới 5).
    - **CHUNG**: cả khối (khi chọn nhiều lớp).

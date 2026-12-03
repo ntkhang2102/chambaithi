@@ -29,30 +29,51 @@
   }
 
   // ---------- Kiểu ô ----------
-  // font: 0 thường, 1 đậm, 2 tiêu đề (đậm 14, xanh đậm), 3 đỏ đậm, 4 nghiêng xám, 5 đậm trắng, 6 đậm xanh đậm, 7 nâu cam, 8 đậm xanh lá
-  // fill: 0 none, 1 gray125, 2 xanh đậm (tiêu đề cột), 3 đỏ nhạt, 4 xanh nhạt, 5 vàng nhạt, 6 xanh lá nhạt, 7 xanh xám nhạt (nhãn), 8 sọc nhạt, 9 vàng cam
-  // [font, fill, có khung mảnh, định dạng số, căn lề, xuống dòng]
+  // Mỗi kiểu: b đậm, i nghiêng, sz cỡ chữ, fc màu chữ, bg màu nền, t có khung mảnh, nf định dạng số (0 / 164 "0.00" / 165 "0%"), h căn lề, w xuống dòng
+  // Dùng chung cho file Excel, bảng xem trong app và ảnh PNG / bản in (để ảnh giống hệt Excel)
+  var NAVY = '1F4E79', WHITE = 'FFFFFF', YEL = 'FFFF00';
   var STYLES = {
-    '': [0, 0, 0, 0, 'general'],
-    title: [2, 0, 0, 0, 'left'],
-    bold: [1, 0, 0, 0, 'left'],
-    h: [5, 2, 1, 0, 'center', 1],
-    h2: [6, 7, 1, 0, 'center', 1],
-    c: [0, 0, 1, 0, 'center'],
-    l: [0, 0, 1, 0, 'left'],
-    n2: [0, 0, 1, 164, 'center'],
-    n2b: [1, 4, 1, 164, 'center'],
-    n2bad: [3, 3, 1, 164, 'center'],
-    n2good: [8, 6, 1, 164, 'center'],
-    bad: [3, 3, 1, 0, 'center'],
-    warn: [7, 9, 1, 0, 'center'],
-    blank: [7, 5, 1, 0, 'center'],
-    sum: [1, 4, 1, 0, 'center'],
-    pct: [0, 4, 1, 165, 'center'],
-    good: [8, 6, 1, 0, 'center'],
-    it: [4, 0, 0, 0, 'left']
+    '': {},
+    title: { b: 1, sz: 14, fc: NAVY, h: 'left' },
+    titlec: { b: 1, sz: 14, fc: NAVY, h: 'center' },
+    bold: { b: 1, h: 'left' },
+    boldc: { b: 1, h: 'center' },
+    it: { i: 1, sz: 10, fc: '595959', h: 'left' },
+    h: { b: 1, fc: WHITE, bg: NAVY, t: 1, h: 'center', w: 1 },
+    h10: { b: 1, sz: 10, fc: WHITE, bg: NAVY, t: 1, h: 'center', w: 1 },
+    h9: { b: 1, sz: 9, fc: WHITE, bg: NAVY, t: 1, h: 'center', w: 1 },
+    h2: { b: 1, fc: NAVY, bg: 'D6E4F0', t: 1, h: 'center', w: 1 },
+    c: { t: 1, h: 'center' },
+    cb: { b: 1, t: 1, h: 'center' },
+    l: { t: 1, h: 'left' },
+    n2: { t: 1, nf: 164, h: 'center' },
+    n2b: { b: 1, bg: 'DDEBF7', t: 1, nf: 164, h: 'center' },
+    n2bad: { b: 1, fc: '9C0006', bg: 'FFC7CE', t: 1, nf: 164, h: 'center' },
+    n2good: { b: 1, fc: '006100', bg: 'C6EFCE', t: 1, nf: 164, h: 'center' },
+    bad: { b: 1, fc: '9C0006', bg: 'FFC7CE', t: 1, h: 'center' },
+    warn: { fc: '9C5700', bg: 'FFEB9C', t: 1, h: 'center' },
+    blank: { fc: '9C5700', bg: 'FFF2CC', t: 1, h: 'center' },
+    sum: { b: 1, bg: 'DDEBF7', t: 1, h: 'center' },
+    suml: { b: 1, bg: 'DDEBF7', t: 1, h: 'left' },
+    pct: { bg: 'DDEBF7', t: 1, nf: 165, h: 'center' },
+    pctw: { t: 1, nf: 165, h: 'center' },
+    good: { b: 1, fc: '006100', bg: 'C6EFCE', t: 1, h: 'center' },
+    // dòng “% sai” (chữ nghiêng nhỏ)
+    pi: { i: 1, sz: 10, t: 1, h: 'center' },
+    pbad: { b: 1, i: 1, sz: 10, fc: '9C0006', bg: 'FFC7CE', t: 1, h: 'center' },
+    pwarn: { i: 1, sz: 10, fc: '9C5700', bg: 'FFEB9C', t: 1, h: 'center' },
+    // cột điểm câu Đúng/Sai và cột ngăn phần (nền vàng)
+    y: { bg: YEL, t: 1, h: 'center' },
+    yb: { b: 1, bg: YEL, t: 1, nf: 164, h: 'center' },
+    yh: { b: 1, bg: YEL, t: 1, h: 'center', w: 1 },
+    max: { b: 1, bg: YEL, t: 1, h: 'center' },
+    min: { b: 1, bg: 'FFF2CC', t: 1, h: 'center' },
+    bandh: { b: 1, bg: YEL, t: 1, h: 'center', w: 1 }
   };
-  var ZEBRA = { c: 1, l: 1, n2: 1 };
+  // Định dạng có điều kiện (đổi theo DATA): tên → [đậm, nghiêng, màu chữ, màu nền]
+  var DXF = { bad: [1, 0, '9C0006', 'FFC7CE'], good: [1, 0, '006100', 'C6EFCE'], warn: [0, 0, '9C5700', 'FFEB9C'], pbad: [1, 1, '9C0006', 'FFC7CE'], pwarn: [0, 1, '9C5700', 'FFEB9C'] };
+  var ZEBRA = { c: 1, l: 1, n2: 1, cb: 1 }, ZEBRA_BG = 'F2F6FA';
+  function spec(st) { return STYLES[st] || STYLES['']; }
   // Khung đậm: sh.boxes = [[r0, c0, r1, c1], ...] (chỉ số từ 0, gồm cả 2 đầu) → mỗi ô nhận mặt nạ cạnh đậm: 1 trái, 2 phải, 4 trên, 8 dưới
   function edges(sh) {
     var m = {};
@@ -65,16 +86,18 @@
     return m;
   }
   function zebraOn(sh, r) { var z = sh.zebra; return !!(z && r >= z[0] && r <= z[1] && (r - z[0]) % 2 === 1); }
-  var XF, XFL;
+  var XF, XFL, FONTS, FILLS;
+  function listIdx(map, list, key) { if (map[key] == null) { map[key] = list.length; list.push(key); } return map[key]; }
   function xfIndex(st, mask, zebra) {
-    var s = STYLES[st] || STYLES[''];
-    var fill = zebra && ZEBRA[st] ? 8 : s[1];
-    var border = mask ? (s[2] ? 1 : 17) + mask : (s[2] ? 1 : 0);
-    var key = [s[0], fill, border, s[3], s[4], s[5] ? 1 : 0].join('|');
-    if (XF[key] == null) { XF[key] = XFL.length; XFL.push(key); }
-    return XF[key];
+    var s = spec(st);
+    var bg = zebra && ZEBRA[st] ? ZEBRA_BG : (s.bg || '');
+    var fo = listIdx(FONTS.m, FONTS.l, [s.b ? 1 : 0, s.i ? 1 : 0, s.sz || 11, s.fc || ''].join(','));
+    var fi = bg ? listIdx(FILLS.m, FILLS.l, bg) + 2 : 0;
+    var border = mask ? (s.t ? 1 : 17) + mask : (s.t ? 1 : 0);
+    var key = [fo, fi, border, s.nf || 0, s.h || 'general', s.w ? 1 : 0].join('|');
+    return listIdx(XF, XFL, key);
   }
-  function stylesXml() {
+  function stylesXml(dxfNames) {
     var xfs = XFL.map(function (key) {
       var s = key.split('|');
       var al = s[4] === 'general' ? '' : '<alignment horizontal="' + s[4] + '" vertical="center"' + (s[5] === '1' ? ' wrapText="1"' : '') + '/>';
@@ -82,62 +105,86 @@
         (s[3] !== '0' ? ' applyNumberFormat="1"' : '') + ' applyFont="1" applyFill="1" applyBorder="1"' + (al ? ' applyAlignment="1">' + al + '</xf>' : '/>');
     }).join('');
     var fill = function (rgb) { return '<fill><patternFill patternType="solid"><fgColor rgb="FF' + rgb + '"/><bgColor indexed="64"/></patternFill></fill>'; };
-    var font = function (b, i, sz, rgb) { return '<font>' + (b ? '<b/>' : '') + (i ? '<i/>' : '') + '<sz val="' + sz + '"/>' + (rgb ? '<color rgb="FF' + rgb + '"/>' : '') + '<name val="Times New Roman"/></font>'; };
+    var font = function (k) { var p = k.split(','); return '<font>' + (p[0] === '1' ? '<b/>' : '') + (p[1] === '1' ? '<i/>' : '') + '<sz val="' + p[2] + '"/>' + (p[3] ? '<color rgb="FF' + p[3] + '"/>' : '') + '<name val="Times New Roman"/><family val="1"/></font>'; };
     var side = function (tag, thick, thin) { return thick ? '<' + tag + ' style="medium"><color rgb="FF1F2937"/></' + tag + '>' : thin ? '<' + tag + ' style="thin"><color rgb="FFB4BCC8"/></' + tag + '>' : '<' + tag + '/>'; };
     var borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>'];
     [1, 0].forEach(function (thin) {
       for (var m = 0; m < 16; m++) borders.push('<border>' + side('left', m & 1, thin) + side('right', m & 2, thin) + side('top', m & 4, thin) + side('bottom', m & 8, thin) + '<diagonal/></border>');
     });
+    var dxfs = dxfNames.map(function (n) {
+      var d = DXF[n];
+      return '<dxf><font>' + (d[0] ? '<b/>' : '') + (d[1] ? '<i/>' : '') + '<color rgb="FF' + d[2] + '"/></font><fill><patternFill patternType="solid"><bgColor rgb="FF' + d[3] + '"/></patternFill></fill></dxf>';
+    }).join('');
     return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
       '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">' +
       '<numFmts count="2"><numFmt numFmtId="164" formatCode="0.00"/><numFmt numFmtId="165" formatCode="0%"/></numFmts>' +
-      '<fonts count="9">' + font(0, 0, 11) + font(1, 0, 11) + font(1, 0, 14, '1F4E79') + font(1, 0, 11, '9C0006') + font(0, 1, 10, '595959') +
-      font(1, 0, 11, 'FFFFFF') + font(1, 0, 11, '1F4E79') + font(0, 0, 11, '9C5700') + font(1, 0, 11, '006100') + '</fonts>' +
-      '<fills count="10"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
-      fill('1F4E79') + fill('FFC7CE') + fill('DDEBF7') + fill('FFF2CC') + fill('C6EFCE') + fill('D6E4F0') + fill('F2F6FA') + fill('FFEB9C') + '</fills>' +
+      '<fonts count="' + FONTS.l.length + '">' + FONTS.l.map(font).join('') + '</fonts>' +
+      '<fills count="' + (FILLS.l.length + 2) + '"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' + FILLS.l.map(fill).join('') + '</fills>' +
       '<borders count="' + borders.length + '">' + borders.join('') + '</borders>' +
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
       '<cellXfs count="' + XFL.length + '">' + xfs + '</cellXfs>' +
-      '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
+      '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
+      '<dxfs count="' + dxfNames.length + '">' + dxfs + '</dxfs></styleSheet>';
   }
 
   function colName(i) { var s = ''; i++; while (i > 0) { var m = (i - 1) % 26; s = String.fromCharCode(65 + m) + s; i = Math.floor((i - 1) / 26); } return s; }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g, ''); }
 
-  function sheetXml(sh) {
+  // Tên sheet hợp lệ (giống khi ghi file) + cách viết trong công thức
+  function cleanName(n) { return String(n || 'Sheet').replace(/[\\\/\?\*\[\]:]/g, ' ').slice(0, 31) || 'Sheet'; }
+  function ref(n) { return "'" + cleanName(n).replace(/'/g, "''") + "'!"; }
+  // Ô: số / chữ / { v: giá trị, s: kiểu khi xem trong app, x: kiểu trong Excel (nếu khác), f: công thức }
+  function cellParts(cell) {
+    if (cell && typeof cell === 'object' && !(cell instanceof Date)) return { v: cell.v, s: cell.x != null ? cell.x : (cell.s || ''), f: cell.f };
+    return { v: cell, s: '' };
+  }
+  function sheetXml(sh, dxfIdx) {
     var o = ['<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'];
     o.push('<sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>');
     if (sh.freeze) {
       var fr = sh.freeze;
-      o.push('<sheetViews><sheetView workbookViewId="0"><pane' + (fr.c ? ' xSplit="' + fr.c + '"' : '') + (fr.r ? ' ySplit="' + fr.r + '"' : '') + ' topLeftCell="' + colName(fr.c || 0) + ((fr.r || 0) + 1) + '" activePane="bottomRight" state="frozen"/></sheetView></sheetViews>');
+      o.push('<sheetViews><sheetView workbookViewId="0"><pane' + (fr.c ? ' xSplit="' + fr.c + '"' : '') + (fr.r ? ' ySplit="' + fr.r + '"' : '') + ' topLeftCell="' + colName(fr.c || 0) + ((fr.r || 0) + 1) + '" activePane="' + (fr.c && fr.r ? 'bottomRight' : fr.r ? 'bottomLeft' : 'topRight') + '" state="frozen"/></sheetView></sheetViews>');
     }
-    if (sh.cols && sh.cols.length) {
-      o.push('<cols>' + sh.cols.map(function (w, i) { return '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>'; }).join('') + '</cols>');
+    var hid = {}; (sh.hidden || []).forEach(function (c) { hid[c] = 1; });
+    var nCol = Math.max((sh.cols || []).length, (sh.hidden || []).reduce(function (a, c) { return Math.max(a, c + 1); }, 0));
+    if (nCol) {
+      var cs = [];
+      for (var i = 0; i < nCol; i++) cs.push('<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + ((sh.cols && sh.cols[i]) || 8.43) + '" customWidth="1"' + (hid[i] ? ' hidden="1"' : '') + '/>');
+      o.push('<cols>' + cs.join('') + '</cols>');
     }
     o.push('<sheetData>');
     var E = edges(sh), maxR = sh.rows.length, maxC = {};
     Object.keys(E).forEach(function (k) { var p = k.split(','), r = +p[0], c = +p[1]; maxR = Math.max(maxR, r + 1); maxC[r] = Math.max(maxC[r] || 0, c + 1); });
     for (var ri = 0; ri < maxR; ri++) {
       var row = sh.rows[ri] || [], nC = Math.max(row.length, maxC[ri] || 0);
-      if (!nC) continue;
       var ht = sh.heights && sh.heights[ri], zb = zebraOn(sh, ri);
+      if (!nC && !ht) continue;
       o.push('<row r="' + (ri + 1) + '"' + (ht ? ' ht="' + ht + '" customHeight="1"' : '') + '>');
       for (var ci = 0; ci < nC; ci++) {
         var cell = row[ci], mask = E[ri + ',' + ci] || 0;
         if (cell == null && !mask) continue;
-        var v = cell, st = '';
-        if (cell && typeof cell === 'object' && !(cell instanceof Date)) { v = cell.v; st = cell.s || ''; }
-        var sIdx = xfIndex(st, mask, zb), ref = colName(ci) + (ri + 1);
-        if (v == null || v === '') { if (sIdx) o.push('<c r="' + ref + '" s="' + sIdx + '"/>'); continue; }
-        if (typeof v === 'number' && isFinite(v)) o.push('<c r="' + ref + '" s="' + sIdx + '"><v>' + v + '</v></c>');
-        else o.push('<c r="' + ref + '" s="' + sIdx + '" t="inlineStr"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>');
+        var P = cellParts(cell), v = P.v;
+        var sIdx = xfIndex(P.s, mask, zb), rf = colName(ci) + (ri + 1);
+        if (P.f) {
+          var isNum = typeof v === 'number' && isFinite(v);
+          o.push('<c r="' + rf + '" s="' + sIdx + '"' + (isNum ? '' : ' t="str"') + '><f>' + esc(P.f) + '</f><v>' + (isNum ? v : esc(v == null ? '' : v)) + '</v></c>');
+          continue;
+        }
+        if (v == null || v === '') { if (sIdx) o.push('<c r="' + rf + '" s="' + sIdx + '"/>'); continue; }
+        if (typeof v === 'number' && isFinite(v)) o.push('<c r="' + rf + '" s="' + sIdx + '"><v>' + v + '</v></c>');
+        else o.push('<c r="' + rf + '" s="' + sIdx + '" t="inlineStr"><is><t xml:space="preserve">' + esc(v) + '</t></is></c>');
       }
       o.push('</row>');
     }
     o.push('</sheetData>');
     if (sh.merges && sh.merges.length) o.push('<mergeCells count="' + sh.merges.length + '">' + sh.merges.map(function (m) { return '<mergeCell ref="' + m + '"/>'; }).join('') + '</mergeCells>');
+    var pr = 1;
+    (sh.cf || []).forEach(function (c) {
+      o.push('<conditionalFormatting sqref="' + c.ref + '"><cfRule type="expression" dxfId="' + dxfIdx(c.d) + '" priority="' + (pr++) + '"' + (c.stop ? ' stopIfTrue="1"' : '') + '><formula>' + esc(c.f) + '</formula></cfRule></conditionalFormatting>');
+    });
+    if (sh.center) o.push('<printOptions horizontalCentered="1"/>');
     o.push('<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.2" footer="0.2"/>');
-    o.push('<pageSetup paperSize="9" orientation="' + (sh.landscape ? 'landscape' : 'portrait') + '" fitToWidth="1" fitToHeight="0"/>');
+    o.push('<pageSetup paperSize="9" orientation="' + (sh.landscape ? 'landscape' : 'portrait') + '" fitToWidth="1" fitToHeight="' + (sh.fitH || 0) + '"/>');
     o.push('</worksheet>');
     return o.join('');
   }
@@ -153,18 +200,25 @@
     files.push({ name: '_rels/.rels', data: utf8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>') });
     var used = {};
     var names = sheets.map(function (s) {
-      var n = String(s.name || 'Sheet').replace(/[\\\/\?\*\[\]:]/g, ' ').slice(0, 31) || 'Sheet', k = n, i = 2;
+      var n = cleanName(s.name), k = n, i = 2;
       while (used[k.toLowerCase()]) k = n.slice(0, 28) + ' ' + (i++);
       used[k.toLowerCase()] = 1; return k;
     });
+    // Dòng tiêu đề lặp lại khi in nhiều trang
+    var dn = [];
+    sheets.forEach(function (s, i) { if (s.printRows) dn.push('<definedName name="_xlnm.Print_Titles" localSheetId="' + i + '">' + esc(ref(names[i]) + '$' + (s.printRows[0] + 1) + ':$' + (s.printRows[1] + 1)) + '</definedName>'); });
     files.push({ name: 'xl/workbook.xml', data: utf8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets>' +
-      names.map(function (n, i) { return '<sheet name="' + esc(n) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</sheets></workbook>') });
+      names.map(function (n, i) { return '<sheet name="' + esc(n) + '" sheetId="' + (i + 1) + '" r:id="rId' + (i + 1) + '"/>'; }).join('') + '</sheets>' +
+      (dn.length ? '<definedNames>' + dn.join('') + '</definedNames>' : '') + '<calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>') });
     files.push({ name: 'xl/_rels/workbook.xml.rels', data: utf8('<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
       sheets.map(function (s, i) { return '<Relationship Id="rId' + (i + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet' + (i + 1) + '.xml"/>'; }).join('') +
       '<Relationship Id="rId' + (sheets.length + 1) + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>') });
-    XF = {}; XFL = []; xfIndex('', 0, false); // kiểu 0 = mặc định
-    var sx = sheets.map(function (s) { return utf8(sheetXml(s)); });
-    files.push({ name: 'xl/styles.xml', data: utf8(stylesXml()) });
+    XF = {}; XFL = []; FONTS = { m: {}, l: [] }; FILLS = { m: {}, l: [] };
+    xfIndex('', 0, false); // kiểu 0 = mặc định
+    var dxfNames = [], dxfMap = {};
+    var dxfIdx = function (n) { return listIdx(dxfMap, dxfNames, n); };
+    var sx = sheets.map(function (s) { return utf8(sheetXml(s, dxfIdx)); });
+    files.push({ name: 'xl/styles.xml', data: utf8(stylesXml(dxfNames)) });
     sx.forEach(function (d, i) { files.push({ name: 'xl/worksheets/sheet' + (i + 1) + '.xml', data: d }); });
     return zip(files);
   }
@@ -234,7 +288,7 @@
     });
   }
 
-  var api = { zip: zip, write: write, read: read, colName: colName, edges: edges, zebraOn: zebraOn };
+  var api = { zip: zip, write: write, read: read, colName: colName, edges: edges, zebraOn: zebraOn, spec: spec, STYLES: STYLES, ZEBRA: ZEBRA, ZEBRA_BG: ZEBRA_BG, DXF: DXF, ref: ref, cleanName: cleanName };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.XLSX = api;
 })(this);

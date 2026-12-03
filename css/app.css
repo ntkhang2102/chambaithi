@@ -52,6 +52,9 @@ input.in:focus, select.in:focus, textarea.in:focus { outline: 2px solid var(--pr
 
 .list-item { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 12px; background: #fff; margin-bottom: 8px; box-shadow: 0 1px 3px #0001; cursor: pointer; text-decoration: none; color: inherit; }
 .list-item .t { font-weight: 600; }
+.subj-h { display: flex; align-items: baseline; gap: 8px; margin: 14px 2px 6px; font-weight: 700; color: var(--pri); font-size: 15px; }
+.subj-h small { color: #6b7280; font-weight: 500; font-size: 12px; }
+.subj-h:first-of-type { margin-top: 4px; }
 .badge { display: inline-block; padding: 2px 8px; border-radius: 99px; background: var(--pri-l); color: var(--pri2); font-size: 12px; font-weight: 600; }
 .badge.gray { background: #eef0f3; color: #4b5563; }
 .badge.red { background: #fee2e2; color: #b91c1c; }
@@ -132,11 +135,27 @@ table.tb tr.click:active { background: #f0fdfa; }
 .ans-table tr.right td.a { color: var(--ok); }
 
 #printArea { display: none; }
+.bchart { width: 100%; max-width: 560px; height: auto; display: block; margin: 4px auto 0; }
+#printArea .xpage { page-break-after: always; break-after: page; text-align: center; }
+#printArea .xpage:last-child { page-break-after: auto; break-after: auto; }
+#printArea .xpage img { display: inline-block; }
+.bchart { width: 100%; max-width: 560px; height: auto; display: block; margin: 4px auto 0; }
+#printArea .xpage { page-break-after: always; break-after: page; text-align: center; }
+#printArea .xpage:last-child { page-break-after: auto; break-after: auto; }
+#printArea .xpage img { display: inline-block; }
 @media print {
   @page { size: A4 portrait; margin: 0; }
   body * { visibility: hidden !important; }
   #printArea, #printArea * { visibility: visible !important; }
   #printArea { display: block !important; position: absolute; left: 0; top: 0; width: 210mm; }
+  #printArea:has(.xpage) { width: 100%; }
+  html, body.xprinting { background: #fff !important; }
+  body.xprinting > *:not(#printArea) { display: none !important; }
+  body.xprinting #printArea { position: static; }
+  #printArea:has(.xpage) { width: 100%; }
+  html, body.xprinting { background: #fff !important; }
+  body.xprinting > *:not(#printArea) { display: none !important; }
+  body.xprinting #printArea { position: static; }
   #printArea .page { width: 210mm; height: 296mm; page-break-after: always; overflow: hidden; }
   #printArea svg { width: 210mm; height: 297mm; }
   .topbar, .bottomnav { display: none !important; }
@@ -148,7 +167,7 @@ label.chk input { margin-top: 3px; flex: none; width: 18px; height: 18px; accent
 .hscroll .chip { white-space: nowrap; }
 .xwrap { overflow: auto; max-height: 70vh; border: 1px solid var(--bd); border-radius: 8px; -webkit-overflow-scrolling: touch; }
 table.xt { border-collapse: separate; border-spacing: 0; table-layout: fixed; font: 12px/1.25 "Times New Roman", serif; }
-table.xt td { border-right: 1px solid #b4bcc8; border-bottom: 1px solid #b4bcc8; padding: 3px 3px; height: 22px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; }
+table.xt td { border-right: 1px solid #b4bcc8; border-bottom: 1px solid #b4bcc8; padding: 1px 2px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; }
 table.xt td.x-l, table.xt td.x-n, table.xt td.x-bold, table.xt td.x-it { text-align: left; }
 table.xt td.xz { background: #f2f6fa; }
 table.xt td.x-h { background: #1f4e79; color: #fff; font-weight: 700; white-space: normal; }
