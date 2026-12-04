@@ -106,7 +106,7 @@
     }).join('');
     var fill = function (rgb) { return '<fill><patternFill patternType="solid"><fgColor rgb="FF' + rgb + '"/><bgColor indexed="64"/></patternFill></fill>'; };
     var font = function (k) { var p = k.split(','); return '<font>' + (p[0] === '1' ? '<b/>' : '') + (p[1] === '1' ? '<i/>' : '') + '<sz val="' + p[2] + '"/>' + (p[3] ? '<color rgb="FF' + p[3] + '"/>' : '') + '<name val="Times New Roman"/><family val="1"/></font>'; };
-    var side = function (tag, thick, thin) { return thick ? '<' + tag + ' style="medium"><color rgb="FF1F2937"/></' + tag + '>' : thin ? '<' + tag + ' style="thin"><color rgb="FFB4BCC8"/></' + tag + '>' : '<' + tag + '/>'; };
+    var side = function (tag, thick, thin) { return thick ? '<' + tag + ' style="medium"><color rgb="FF1F2937"/></' + tag + '>' : thin ? '<' + tag + ' style="thin"><color rgb="FF000000"/></' + tag + '>' : '<' + tag + '/>'; };
     var borders = ['<border><left/><right/><top/><bottom/><diagonal/></border>'];
     [1, 0].forEach(function (thin) {
       for (var m = 0; m < 16; m++) borders.push('<border>' + side('left', m & 1, thin) + side('right', m & 2, thin) + side('top', m & 4, thin) + side('bottom', m & 8, thin) + '<diagonal/></border>');

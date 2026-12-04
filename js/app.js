@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.13.0';
+  var VERSION = '1.14.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -231,7 +231,7 @@
   // ---------- Hiển thị bảng thống kê trong app + ảnh PNG + bản in ----------
   // Cả ba cách đều vẽ từ cùng một mô tả sheet và cùng bảng kiểu ô với file Excel (XLSX.spec),
   // nên ảnh / bản in giống hệt file Excel: độ rộng cột, chiều cao dòng, cỡ chữ, màu, khung đậm, ô gộp.
-  var XLINE = '#1f2937', XTHIN = '#b4bcc8';
+  var XLINE = '#1f2937', XTHIN = '#000000';
   var PX_W = function (w) { return Math.round((w == null ? 8.43 : w) * 7 + 5); }; // độ rộng cột Excel → px
   var PX_H = function (h) { return Math.round((h == null ? 15 : h) * 4 / 3); };   // chiều cao dòng (pt) → px
   function refRC(ref) { var m = /^([A-Z]+)(\d+)$/.exec(ref), c = 0; for (var i = 0; i < m[1].length; i++) c = c * 26 + m[1].charCodeAt(i) - 64; return { r: +m[2] - 1, c: c - 1 }; }
@@ -1045,11 +1045,43 @@
   }
 
   // ---------- Xem lại từng bài sau khi chấm (ảnh phiếu + sửa tay, chuyển bài ‹ ›) ----------
+  // ---------- Phần III: tô / bỏ tô từng ô bằng cách chạm lên ảnh (v1.14) ----------
+  // res.p3c['s<si>_<q>'] = ký tự từng cột ('' = cột trống), để biết số nằm ở cột nào (chuỗi đáp án không giữ vị trí cột).
+  function p3Key(b) { return 's' + b.s + '_' + b.q; }
+  function shortOn(res, b, m) {
+    var k = p3Key(b);
+    if (res.p3c && res.p3c[k]) return res.p3c[k][b.col] === b.v;
+    if (res.edited && res.edited[k]) { var v = res.ans && res.ans[b.s] ? res.ans[b.s][b.q] : null; return v != null && String(v)[b.col] === b.v; }
+    return !!(m && m.on);
+  }
+  function shortCols(res, b, marks) {
+    var k = p3Key(b), n = 0, i;
+    (marks || []).forEach(function (m) { if (m.b && m.b.t === 'short' && m.b.s === b.s && m.b.q === b.q) n = Math.max(n, m.b.col + 1); });
+    n = Math.max(n, 4);
+    if (res.p3c && res.p3c[k]) return res.p3c[k].slice();
+    var cols = []; for (i = 0; i < n; i++) cols.push('');
+    var str = res.ans && res.ans[b.s] && res.ans[b.s][b.q] != null ? String(res.ans[b.s][b.q]) : '';
+    if (!(res.edited && res.edited[k])) (marks || []).forEach(function (m) { var c = m.b; if (c && c.t === 'short' && c.s === b.s && c.q === b.q && m.on && !cols[c.col]) cols[c.col] = c.v; });
+    if (cols.join('') !== str) { cols = cols.map(function () { return ''; }); if (str.length <= n && str !== '?') for (i = 0; i < str.length; i++) cols[i] = str[i]; }
+    return cols;
+  }
+  // chạm vào một ô Phần III: tô ô đó (thay ô đang tô cùng cột) hoặc bỏ tô nếu đang tô
+  function toggleShort(res, b, marks) {
+    var k = p3Key(b), cols = shortCols(res, b, marks);
+    cols[b.col] = cols[b.col] === b.v ? '' : b.v;
+    res.p3c = res.p3c || {}; res.p3c[k] = cols;
+    var str = cols.join('');
+    res.ans[b.s][b.q] = str || null;
+    res.edited = res.edited || {}; res.edited[k] = 1;
+    if (res.sus) delete res.sus[k];
+    if (str && !/^-?\d+(,\d+)?$/.test(str)) toast('Câu ' + (b.q + 1) + ' Phần III: “' + str + '” chưa phải số hợp lệ – chạm thêm / bỏ ô cho đúng');
+    return str;
+  }
   function resBubbleOn(res, b, m) {
     var a = res.ans && res.ans[b.s];
     if (b.t === 'mcq') { var v = a && a[b.q]; return !!v && v.indexOf(b.o) >= 0; }
     if (b.t === 'tf') { var t = a && a[b.q] && a[b.q][b.sub]; return !!t && t.indexOf(b.v) >= 0; }
-    if (b.t === 'short') return res.edited && res.edited['s' + b.s + '_' + b.q] ? false : !!(m && m.on);
+    if (b.t === 'short') return shortOn(res, b, m);
     return !!(m && m.on);
   }
   function paintResMarks(c, marks, res, key) {
@@ -1122,7 +1154,8 @@
           var b = best.b, a = res.ans[b.s];
           if (b.t === 'mcq') a[b.q] = a[b.q] === b.o ? null : b.o;
           else if (b.t === 'tf') { a[b.q] = (a[b.q] || [null, null, null, null]).slice(); a[b.q][b.sub] = a[b.q][b.sub] === b.v ? null : b.v; }
-          else { toast(b.t === 'short' ? 'Sửa Phần III ở các ô số bên dưới ảnh' : 'Sửa SBD / mã đề ở ô phía trên'); return; }
+          else if (b.t === 'short') toggleShort(res, b, imgRec.marks);
+          else { toast('Sửa SBD / mã đề ở ô phía trên'); return; }
           save(); paint();
         };
         // vuốt ngang để chuyển bài
@@ -1141,7 +1174,7 @@
       $$('.rp-tl input', el).forEach(function (inp) {
         inp.onchange = function () {
           var si = +inp.dataset.si, q = +inp.dataset.q, v = inp.value.trim().replace('.', ',');
-          res.ans[si][q] = v || null; res.edited = res.edited || {}; res.edited['s' + si + '_' + q] = 1;
+          res.ans[si][q] = v || null; res.edited = res.edited || {}; res.edited['s' + si + '_' + q] = 1; if (res.p3c) delete res.p3c['s' + si + '_' + q];
           if (res.sus) delete res.sus['s' + si + '_' + q];
           save(); paint();
         };
@@ -1617,7 +1650,7 @@
     }
     function run(type, id, extra) {
       return new Promise(function (res) {
-        var w = getWorker(), opts = { thr: D.settings.thr };
+        var w = getWorker(), opts = Object.assign({ thr: D.settings.thr }, extra || {});
         if (w) {
           var n = ++S.wid; S.cbs[n] = res;
           w.postMessage({ id: n, type: type, data: id.data, w: id.width, h: id.height, tpl: lean(S.T), opts: opts }, [id.data.buffer]);
@@ -1769,10 +1802,13 @@
       corners.forEach(function (p, i) { var x = p[0] * sc + ox, y = p[1] * sc + oy; if (i) c.lineTo(x, y); else c.moveTo(x, y); });
       c.closePath(); c.fill(); c.stroke();
     }
+    // Ngưỡng quét camera (v1.14, theo cách của NKZip, giữ yên 0,5 giây như đã chọn)
+    var GIU_YEN = 500, XE_DICH = 0.03, DOI_TO = 0.06, NGUONG_NET = 0.25, GIAY_TOI = 80, THU_LAI = 2;
+    var HE_NGUONG = [0.8, 0.9, 1.12, 1.25];   // các mức ngưỡng phụ khi bỏ phiếu (1 = ngưỡng đang đặt)
     function loop() {
       clearTimeout(S.timer);
       if (!S.stream) return;
-      S.timer = setTimeout(tick, S.busy || !video.videoWidth ? 40 : 120);
+      S.timer = setTimeout(tick, S.busy || !video.videoWidth ? 40 : 80);
     }
     function tick() {
       // iPhone hay tự dừng video (khi mới mở, sau hộp thoại, khi chuyển ứng dụng): cho chạy lại, nếu không camera đứng hình / đen
@@ -1790,29 +1826,35 @@
         var cs = m && m.corners ? m.corners.map(function (p) { return [p[0] / k, p[1] / k]; }) : null;
         if (S.showing) return loop();
         if (!cs) {
-          S.stable = 0; S.last = null; S.seenT = 0; drawQuad(null);
+          S.stable = 0; S.last = null; S.seenT = 0; S.badN = 0; S.blurN = 0; drawQuad(null);
           if (++S.clearN >= 3 && (S.waitClear || S.lastRes)) { S.waitClear = false; S.probe = false; S.lastRes = null; S.lastKey = null; } // đã rút phiếu ra khỏi khung (mất 4 góc ≥ 3 khung liền)
           if (!S.waitClear) $('#scanHint').textContent = 'Đưa cả tờ phiếu vào khung, thấy đủ 4 ô vuông đen ở góc';
           return loop();
         }
         S.clearN = 0;
-        var dist = function (a, b) { return a.reduce(function (s, p, i) { return s + Math.hypot(p[0] - b[i][0], p[1] - b[i][1]); }, 0) / 4; };
-        // Sau khi lưu: rút phiếu ra (mất 4 góc 3 khung liền) hoặc chờ 2 giây thì tự quét tờ mới (không cần rút phiếu).
-        // Nếu vẫn là đúng tờ vừa lưu (cùng SBD, mã đề, bài làm giống ≥ 90%) thì bỏ qua.
+        // v1.14 (cách của NKZip): độ xê dịch = góc dịch NHIỀU NHẤT trong 4 góc, tính theo ĐƯỜNG CHÉO tờ phiếu
+        // (không phụ thuộc phiếu xa hay gần camera), so giữa HAI KHUNG HÌNH LIỀN NHAU – rung tay nhẹ không bị tính là di chuyển.
+        var lech = function (a, b) {
+          var cheo = Math.hypot(a[2][0] - a[0][0], a[2][1] - a[0][1]) || 1, m = 0;
+          for (var i = 0; i < 4; i++) m = Math.max(m, Math.hypot(a[i][0] - b[i][0], a[i][1] - b[i][1]));
+          return m / cheo;
+        };
+        // Sau khi lưu: rút phiếu ra (mất 4 góc 3 khung liền), đẩy sang tờ khác (4 góc lệch > 6% so với lúc lưu)
+        // hoặc chờ 2 giây thì tự quét tờ mới. Nếu vẫn là đúng tờ vừa lưu (cùng SBD, mã đề, bài làm giống ≥ 90%) thì bỏ qua.
         if (S.waitClear) {
-          if (Date.now() - (S.waitT || 0) >= 2000) { S.waitClear = false; S.probe = true; } // lưu xong 2 giây thì tự quét tờ mới
+          if (Date.now() - (S.waitT || 0) >= 2000 || (S.savedQuad && lech(cs, S.savedQuad) > DOI_TO)) { S.waitClear = false; S.probe = true; }
         }
         // phiếu mới vừa đưa vào: ẩn bảng kết quả cũ để thấy rõ camera
         if (!S.waitClear && !S.probe && S.panel && !$('#scanResult').hidden) { $('#scanResult').hidden = true; $('#scanResult').innerHTML = ''; S.panel = null; }
-        var moved = S.last ? dist(cs, S.last) : 1e9;
-        S.stable = moved < Math.max(vw, vh) * 0.012 ? S.stable + 1 : 1;
+        var moved = S.last ? lech(cs, S.last) : 1;
+        S.stable = moved <= XE_DICH ? S.stable + 1 : 1;
         if (S.stable === 1) S.seenT = Date.now();
         S.last = cs;
         drawQuad(cs, S.waitClear ? '#f59e0b' : (S.stable >= 2 ? '#22c55e' : '#38bdf8'));
         if (S.waitClear) { $('#scanHint').textContent = 'Đã lưu. Đưa phiếu tiếp theo vào khung'; return loop(); }
         $('#scanHint').textContent = S.probe ? 'Đã lưu. Đang chờ phiếu tiếp theo…' : (S.stable >= 2 ? 'Giữ yên…' : 'Đã thấy phiếu');
-        // chỉ chụp khi đã thấy đủ 4 góc và đứng yên ≥ 0,5 giây (như v1.8: ≥ 3 khung hình liên tiếp)
-        if (S.stable >= 3 && Date.now() - (S.seenT || 0) >= 500) captureVideo(); else loop();
+        // chỉ chụp khi đã thấy đủ 4 góc và đứng yên ≥ 0,5 giây (≥ 3 khung hình liên tiếp không xê dịch quá 3% đường chéo)
+        if (S.stable >= 3 && Date.now() - (S.seenT || 0) >= GIU_YEN) captureVideo(); else loop();
       });
     }
     // Đọc 3 khung hình liên tiếp rồi bỏ phiếu từng ô (giảm lỗi do rung tay, bóng, nhiễu ảnh)
@@ -1826,7 +1868,7 @@
       $('#scanHint').textContent = 'Đang chấm…';
       var frames = [grabFrame()];
       var wait = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
-      var readOne = function (cv) { var id = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height); return run('full', id).then(function (m) { return { cv: cv, r: m && m.result, err: m && m.error }; }); };
+      var readOne = function (cv) { var id = cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, cv.width, cv.height); return run('full', id, { check: true, thrs: HE_NGUONG }).then(function (m) { return { cv: cv, r: m && m.result, err: m && m.error }; }); };
       var outs = [];
       var p = readOne(frames[0]).then(function (o) { outs.push(o); });
       [1, 2].forEach(function () {
@@ -1835,6 +1877,27 @@
       p.then(function () {
         S.busy = false;
         var ok = outs.filter(function (o) { return o.r && o.r.ok; });
+        // v1.14: bỏ khung hình xấu. Có tay / vật che hoặc quá tối → chưa chấm, chờ đọc lại (tối đa THU_LAI lần rồi vẫn chấm).
+        var retry = function (msg, kind) {
+          S.showing = false; S.stable = 0; S.last = null; S.pauseUntil = Date.now() + 350;
+          S[kind] = (S[kind] || 0) + 1; $('#scanHint').textContent = msg; drawQuad(null); loop();
+        };
+        if (ok.length) {
+          var clean = ok.filter(function (o) { var c = o.r.cover; return !c || (!c.che && c.paper >= GIAY_TOI); });
+          if (!clean.length) {
+            var c0 = ok[0].r.cover || {};
+            var why = c0.che ? 'Có tay hoặc vật che lên phiếu – rút tay ra, giữ yên máy' : 'Phiếu quá tối – bật đèn (nút 🔦) hoặc ra chỗ sáng hơn';
+            if ((S.badN || 0) < THU_LAI) return retry(why, 'badN');
+            toast(why + ' (vẫn chấm, nên kiểm tra lại)');
+          } else ok = clean;
+          // ảnh mờ: chỉ bỏ khung đó; cả 3 khung đều mờ thì đọc lại
+          var net = ok.filter(function (o) { return o.r.sharp == null || o.r.sharp <= NGUONG_NET; });
+          if (net.length >= 2 || (net.length && ok.length === 1)) ok = net;
+          else if (!net.length && (S.blurN || 0) < THU_LAI) return retry('Ảnh đang mờ – giữ yên máy, đủ sáng, đưa gần hơn một chút', 'blurN');
+          // khung nét nhất lên đầu (dùng làm ảnh lưu và được ưu tiên khi hoà phiếu)
+          ok.sort(function (a, b) { return (a.r.sharp == null ? 1 : a.r.sharp) - (b.r.sharp == null ? 1 : b.r.sharp); });
+          S.badN = 0; S.blurN = 0;
+        }
         // Phần III: lấy độ đậm trung bình của từng ô qua các khung hình rồi mới đọc
         if (ok.length > 1) ok[0].r.marks.forEach(function (m, i) {
           if (m.b.t !== 'short') return;
@@ -1848,7 +1911,16 @@
           toast(o0.err ? 'Lỗi: ' + o0.err : (o0.r && o0.r.reason) || 'Không đọc được phiếu');
           S.stable = 0; loop(); return;
         }
-        var best = vote(ok);
+        // bỏ phiếu: mỗi khung hình × (ngưỡng đang đặt + các mức ngưỡng phụ); Phần III giữ cách đọc đã sửa của khung đó
+        var ballots = [];
+        ok.forEach(function (o) {
+          ballots.push(o);
+          (o.r.alts || []).forEach(function (a) {
+            var ans = a.ans.map(function (sec, si) { return S.T.sections[si] && S.T.sections[si].type === 'short' ? o.r.ans[si] : sec; });
+            ballots.push({ r: Object.assign({}, o.r, { sbd: a.sbd, made: a.made, ans: ans }), cv: o.cv, alt: true });
+          });
+        });
+        var best = vote(ballots);
         var key = readKey(best.r);
         // đúng tờ vừa lưu vẫn nằm trong khung: không chấm lại, tiếp tục chờ phiếu mới
         var lr = S.lastRes, sameSheet = lr && (key === S.lastKey || (String(lr.sbd || '') === String(best.r.sbd || '') && String(lr.made || '') === String(best.r.made || '') && ansSimilar(lr, best.r) >= 0.9));
@@ -1877,7 +1949,9 @@
       var res = { sbd: maj(list.map(function (o) { return o.r.sbd; })), made: maj(list.map(function (o) { return o.r.made; })), ans: ans };
       // dùng ảnh / vết đánh dấu của khung khớp với kết quả bỏ phiếu nhất
       var score = function (o) { var n = 0; if (o.r.sbd === res.sbd) n += 5; if (o.r.made === res.made) n += 5; o.r.ans.forEach(function (sec, si) { sec.forEach(function (q, qi) { if (JSON.stringify(q) === JSON.stringify(ans[si][qi])) n++; }); }); return n; };
-      var pick = list.slice().sort(function (a, b) { return score(b) - score(a); })[0];
+      var real = list.filter(function (o) { return !o.alt; });
+      var pick = (real.length ? real : list).slice().sort(function (a, b) { return score(b) - score(a); })[0];
+      if (pick.alt) pick = list[0];
       var r = Object.assign({}, pick.r, res);
       return { r: r, cv: pick.cv };
     }
@@ -1986,7 +2060,7 @@
       var a = res.ans[b.s];
       if (b.t === 'mcq') { var v = a && a[b.q]; return !!v && v.indexOf(b.o) >= 0; }
       if (b.t === 'tf') { var t = a && a[b.q] && a[b.q][b.sub]; return !!t && t.indexOf(b.v) >= 0; }
-      if (b.t === 'short') return res.edited && res.edited['s' + b.s + '_' + b.q] ? false : !!(m && m.on);
+      if (b.t === 'short') return shortOn(res, b, m);
       return !!(m && m.on);
     }
     // Vết đánh dấu theo toạ độ ảnh đã nắn
@@ -2149,7 +2223,7 @@
           inp.onblur = function () { S.pauseUntil = Date.now() + 1500; };
           inp.onchange = function () {
             var si = +inp.dataset.si, q = +inp.dataset.q, v = inp.value.trim().replace('.', ',');
-            res.ans[si][q] = v || null; res.edited = res.edited || {}; res.edited['s' + si + '_' + q] = 1;
+            res.ans[si][q] = v || null; res.edited = res.edited || {}; res.edited['s' + si + '_' + q] = 1; if (res.p3c) delete res.p3c['s' + si + '_' + q];
             if (res.sus) delete res.sus['s' + si + '_' + q];
             changed();
           };
@@ -2159,7 +2233,7 @@
         else $('#rsSave').onclick = function () { commit(rescanOf(ex, res)); };
         $('#rsSkip').onclick = function () { done(); };
       }
-      // chạm vào ô tròn trên ảnh để tô / bỏ tô (Phần I, II)
+      // chạm vào ô tròn trên ảnh để tô / bỏ tô (Phần I, II, III)
       function tapBubble(e, cvs) {
         var rect = cvs.getBoundingClientRect(), x = (e.clientX - rect.left) * cvs.width / rect.width, y = (e.clientY - rect.top) * cvs.height / rect.height;
         var best = null, bd = 1e9;
@@ -2169,7 +2243,8 @@
         S.pauseUntil = Date.now() + 2500;
         if (b.t === 'mcq') { a[b.q] = a[b.q] === b.o ? null : b.o; }
         else if (b.t === 'tf') { a[b.q] = (a[b.q] || [null, null, null, null]).slice(); a[b.q][b.sub] = a[b.q][b.sub] === b.v ? null : b.v; }
-        else { toast(b.t === 'short' ? 'Sửa Phần III ở các ô số bên dưới ảnh' : 'Sửa SBD / mã đề ở ô phía trên'); return; }
+        else if (b.t === 'short') toggleShort(res, b, r.marks);
+        else { toast('Sửa SBD / mã đề ở ô phía trên'); return; }
         if (navigator.vibrate) try { navigator.vibrate(15); } catch (er) { }
         changed();
       }

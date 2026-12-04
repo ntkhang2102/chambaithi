@@ -167,7 +167,7 @@ label.chk input { margin-top: 3px; flex: none; width: 18px; height: 18px; accent
 .hscroll .chip { white-space: nowrap; }
 .xwrap { overflow: auto; max-height: 70vh; border: 1px solid var(--bd); border-radius: 8px; -webkit-overflow-scrolling: touch; }
 table.xt { border-collapse: separate; border-spacing: 0; table-layout: fixed; font: 12px/1.25 "Times New Roman", serif; }
-table.xt td { border-right: 1px solid #b4bcc8; border-bottom: 1px solid #b4bcc8; padding: 1px 2px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; }
+table.xt td { border-right: 1px solid #000; border-bottom: 1px solid #000; padding: 1px 2px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; background: #fff; }
 table.xt td.x-l, table.xt td.x-n, table.xt td.x-bold, table.xt td.x-it { text-align: left; }
 table.xt td.xz { background: #f2f6fa; }
 table.xt td.x-h { background: #1f4e79; color: #fff; font-weight: 700; white-space: normal; }

@@ -391,6 +391,25 @@
     }
     out.sbd = idStr(sbdCols, T.sbd.cols);
     out.made = idStr(madeCols, T.made.cols);
+    // v1.14 (cách của NKZip): đọc lại cùng khung hình ở vài mức ngưỡng khác để bỏ phiếu (SBD, mã đề, Phần I, II).
+    // Phần III không đọc lại ở đây – đã có bước lấy trung bình độ đậm qua các khung hình + sửa theo dạng đáp án.
+    if (opts.thrs && opts.thrs.length) {
+      out.alts = opts.thrs.map(function (mul) {
+        var t = thr * mul, sc = [], mc = [], ans = out.ans.map(function (sec) { return sec.map(function (q) { return Array.isArray(q) ? q.slice() : q; }); });
+        Object.keys(groups).forEach(function (k) {
+          var g = groups[k], b0 = g[0].b;
+          if (b0.t === 'short') return;
+          var m = 0; g.forEach(function (x) { if (x.f > m) m = x.f; });
+          var v = null;
+          if (m >= t) v = g.filter(function (x) { return x.f >= Math.max(t, m * 0.6); }).map(function (x) { return x.b.v != null ? x.b.v : x.b.o; }).join('');
+          if (b0.t === 'sbd') sc[b0.col] = v;
+          else if (b0.t === 'made') mc[b0.col] = v;
+          else if (b0.t === 'mcq') ans[b0.s][b0.q] = v;
+          else if (b0.t === 'tf') ans[b0.s][b0.q][b0.sub] = v;
+        });
+        return { sbd: idStr(sc, T.sbd.cols), made: idStr(mc, T.made.cols), ans: ans };
+      });
+    }
     // trả lời ngắn: ghép các cột
     T.sections.forEach(function (s, si) {
       if (s.type !== 'short') return;
@@ -403,6 +422,87 @@
     out.marks = B.map(function (x) { return { x: x.px, y: x.py, r: x.pr, on: x.on, f: Math.round((x.f || 0) * 1000) / 1000, b: x.b }; });
     out.quality = { base: base, black: bref, extras: det.found + '/' + T.extras.length };
     return out;
+  }
+
+  // ---------- Độ nét (cách của NKZip): đo độ rộng mép ở 4 ô vuông góc ----------
+  // Mép càng nhoè thì (sáng − tối) / độ dốc lớn nhất càng lớn. Chia cho cạnh ô góc để không phụ thuộc phiếu xa hay gần.
+  // Ảnh nét ≈ 0,08–0,15; ảnh rung / mất nét ≈ 0,3 trở lên. Trả về 1 nếu không đo được.
+  var HG = new Uint32Array(256);
+  function sharpness(img, corners, side) {
+    var w = img.w, h = img.h, g = img.g, ds = [];
+    corners.forEach(function (c) {
+      var R = side * 0.85, x0 = Math.max(1, Math.round(c[0] - R)), x1 = Math.min(w - 2, Math.round(c[0] + R));
+      var y0 = Math.max(1, Math.round(c[1] - R)), y1 = Math.min(h - 2, Math.round(c[1] + R));
+      if (x1 - x0 < 6 || y1 - y0 < 6) return;
+      var mn = 255, mx = 0, n = 0;
+      HG.fill(0);
+      for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) {
+        var p = y * w + x, v = g[p];
+        if (v < mn) mn = v; if (v > mx) mx = v;
+        HG[Math.max(Math.abs(g[p + 1] - g[p - 1]), Math.abs(g[p + w] - g[p - w])) >> 1]++; n++;
+      }
+      if (mx - mn < 50) return;
+      var can = n * 0.02, g98 = 255, acc = 0;
+      for (; g98 > 0; g98--) { acc += HG[g98]; if (acc >= can) break; }
+      ds.push((mx - mn) / Math.max(1, g98) / Math.max(4, side));
+    });
+    if (!ds.length) return 1;
+    ds.sort(function (a, b) { return a - b; });
+    return ds[ds.length >> 1];
+  }
+
+  // ---------- Có tay / vật che phiếu, phiếu quá tối? (cách của NKZip) ----------
+  // Đo các điểm giấy trắng nằm GIỮA hai ô tròn liền nhau. Coi là bị che khi:
+  //  - có MÀU DA (ngả đỏ hơn hẳn màu giấy, lục hơn lam) ở ≥ 4% số điểm; hoặc
+  //  - một mảng (1 trong 3×4 ô chia đều vùng tô) có ≥ 60% điểm rất tối (ống tay áo, vật đen đè lên).
+  function paperPoints(T) {
+    if (T._paperPts) return T._paperPts;
+    var groups = {}, pts = [];
+    T.bubbles.forEach(function (b) {
+      var k = b.t === 'mcq' ? 'm' + b.s + '|' + b.q : b.t === 'tf' ? 't' + b.s + '|' + b.q + '|' + b.sub : b.t === 'short' ? 's' + b.s + '|' + b.q + '|' + Math.round(b.y * 10) : b.t + '|' + b.col;
+      (groups[k] = groups[k] || []).push(b);
+    });
+    Object.keys(groups).forEach(function (k) {
+      var g = groups[k].slice();
+      var horiz = (Math.max.apply(null, g.map(function (b) { return b.x; })) - Math.min.apply(null, g.map(function (b) { return b.x; }))) >= (Math.max.apply(null, g.map(function (b) { return b.y; })) - Math.min.apply(null, g.map(function (b) { return b.y; })));
+      g.sort(function (a, b) { return horiz ? a.x - b.x : a.y - b.y; });
+      for (var i = 1; i < g.length; i++) {
+        var a = g[i - 1], b = g[i], d = Math.hypot(a.x - b.x, a.y - b.y);
+        if (d > (a.r + b.r) * 1.4 && d < (a.r + b.r) * 3.0) pts.push([(a.x + b.x) / 2, (a.y + b.y) / 2]);
+      }
+    });
+    T._paperPts = pts;
+    return pts;
+  }
+  function coverCheck(id, T, warp) {
+    var pts = paperPoints(T);
+    if (pts.length < 12) return { paper: 255, skin: 0, block: 0, che: false };
+    var map = warpMapper(warp), W = id.width, H = id.height, d = id.data, gt = [], cr = [], cg = [];
+    pts.forEach(function (p) {
+      var q = map(p[0], p[1]), x0 = Math.round(q[0]), y0 = Math.round(q[1]), s = 0, c = 0, e = 0, n = 0;
+      for (var y = y0 - 1; y <= y0 + 1; y++) for (var x = x0 - 1; x <= x0 + 1; x++) if (x >= 0 && y >= 0 && x < W && y < H) {
+        var i = (y * W + x) * 4; s += (d[i] * 77 + d[i + 1] * 150 + d[i + 2] * 29) >> 8; c += d[i] - d[i + 2]; e += d[i + 1] - d[i + 2]; n++;
+      }
+      gt.push(n ? s / n : 0); cr.push(n ? c / n : 0); cg.push(n ? e / n : 0);
+    });
+    var xep = gt.slice().sort(function (u, v) { return u - v; }), paper = xep[Math.floor(xep.length * 0.8)] || 0;
+    var crP = cr.filter(function (v, i) { return gt[i] >= paper * 0.85; }).sort(function (u, v) { return u - v; });
+    crP = crP.length ? crP[crP.length >> 1] : 0;
+    var cgP = cg.filter(function (v, i) { return gt[i] >= paper * 0.85; }).sort(function (u, v) { return u - v; });
+    cgP = cgP.length ? cgP[cgP.length >> 1] : 0;
+    // da người: đỏ hơn giấy VÀ lục hơn lam (mực đỏ in ô tròn thì lục ≈ lam nên không bị tính là tay)
+    var skin = 0; cr.forEach(function (c, i) { if (c - crP > 22 && cg[i] - cgP > 8 && gt[i] < paper * 0.99) skin++; });
+    skin /= pts.length;
+    // mảng tối liền: chia vùng tô thành 3 cột × 4 hàng
+    var xs = pts.map(function (p) { return p[0]; }), ys = pts.map(function (p) { return p[1]; });
+    var minX = Math.min.apply(null, xs), maxX = Math.max.apply(null, xs) + 1e-6, minY = Math.min.apply(null, ys), maxY = Math.max.apply(null, ys) + 1e-6;
+    var cnt = [], dark = [], block = 0;
+    pts.forEach(function (p, i) {
+      var k = Math.floor((p[0] - minX) / (maxX - minX) * 3) + 3 * Math.floor((p[1] - minY) / (maxY - minY) * 4);
+      cnt[k] = (cnt[k] || 0) + 1; if (gt[i] < paper * 0.5) dark[k] = (dark[k] || 0) + 1;
+    });
+    cnt.forEach(function (n, k) { if (n >= 6 && (dark[k] || 0) / n >= 0.6) block++; });
+    return { paper: Math.round(paper), skin: Math.round(skin * 1000) / 1000, block: block, che: skin >= 0.04 || block > 0 };
   }
 
   // ---------- Quy trình đầy đủ từ canvas ----------
@@ -422,6 +522,11 @@
     r.corners = det.corners.map(function (p) { return [p[0] * k, p[1] * k]; });
     // thông tin nắn phẳng (toạ độ mẫu → ảnh gốc), để vẽ lại phiếu thẳng như ZipGrade
     r.warp = { H: det.H, k: k, cu: T.corners, res: (det.extras || []).map(function (e) { var p = applyH(det.H, e.u[0], e.u[1]); return { u: e.u, dx: e.p[0] - p[0], dy: e.p[1] - p[1] }; }) };
+    // v1.14: độ nét + kiểm tra tay che / quá tối (để vòng quét camera bỏ khung hình xấu)
+    if (opts.check) {
+      try { r.sharp = Math.round(sharpness(med, det.corners, T.cornerSize * det.scale) * 1000) / 1000; } catch (e) { r.sharp = 1; }
+      try { r.cover = coverCheck(id, T, r.warp); } catch (e) { r.cover = null; }
+    }
     r.ok = true;
     return r;
   }
@@ -446,7 +551,7 @@
       return [p[0] * w.k, p[1] * w.k];
     };
   }
-  var api = { warpMapper: warpMapper, _components: components, processImageData: processImageData, quickDetect: quickDetect, detect: detect, read: read, homography: homography, applyH: applyH, grayFromRGBA: grayFromRGBA, downscale: downscale };
+  var api = { sharpness: sharpness, coverCheck: coverCheck, warpMapper: warpMapper, _components: components, processImageData: processImageData, quickDetect: quickDetect, detect: detect, read: read, homography: homography, applyH: applyH, grayFromRGBA: grayFromRGBA, downscale: downscale };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Scanner = api;
 })(this);
