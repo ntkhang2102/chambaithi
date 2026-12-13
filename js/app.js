@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.17.0';
+  var VERSION = '1.17.1';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -566,15 +566,18 @@
     ex = ex || { name: '', classIds: D.classes[0] ? [D.classes[0].id] : [], tplId: 'bgdchuan', cfg: null, keys: {}, maps: {}, results: [], created: new Date().toISOString() };
     setTop(isNew ? 'Bài kiểm tra mới' : 'Sửa bài kiểm tra', isNew ? '#/' : '#/exam/' + ex.id);
     var T0 = allTemplates();
+    // v1.17: đã có bài chấm thì vẫn đổi được sang mẫu cùng cấu trúc (VD Phiếu BGD ↔ Phiếu chuẩn Bộ in đen)
+    var locked = !isNew && ex.results.length;
+    if (locked) { var sig = function (t) { return (t.sections || []).map(function (s) { return s.type + s.n; }).join(','); }, cur = tplById(ex.tplId); T0 = T0.filter(function (t) { return t.id === ex.tplId || (cur && sig(t) === sig(cur)); }); }
     var groups = [['Phiếu BGD', T0.filter(function (t) { return t.family === 'bgd'; })], ['ZipGrade', T0.filter(function (t) { return t.family === 'zipgrade'; })], ['Phiếu riêng (in từ app)', T0.filter(function (t) { return t.family === 'custom'; })]];
     var v = $('#view');
     v.innerHTML = '<div class="card">' +
       '<label class="f">Tên bài</label><input class="in" id="fName" placeholder="VD: Lý 213 – Ôn tập HK1" value="' + esc(ex.name) + '">' +
       '<label class="f">Môn</label><select class="in" id="fSub"><option value="">— Chọn môn —</option>' + SUBJECTS.map(function (sj) { return '<option' + (sj === (ex.subject || guessSubject(ex.name)) ? ' selected' : '') + '>' + esc(sj) + '</option>'; }).join('') + '</select>' +
       '<label class="f">Lớp (chọn một hoặc nhiều lớp – VD cả khối)</label><div class="chips" id="fClass">' + (D.classes.length ? D.classes.map(function (c) { return '<label class="chip' + (ex.classIds.indexOf(c.id) >= 0 ? ' on' : '') + '"><input type="checkbox" value="' + c.id + '"' + (ex.classIds.indexOf(c.id) >= 0 ? ' checked' : '') + ' hidden>' + esc(c.name) + ' <small>(' + c.students.length + ')</small></label>'; }).join('') : '<span class="small mut">Chưa có lớp – có thể thêm ở mục Lớp, rồi quay lại sửa.</span>') + '</div>' +
-      '<label class="f">Mẫu phiếu</label><select class="in" id="fTpl"' + (!isNew && ex.results.length ? ' disabled' : '') + '>' +
+      '<label class="f">Mẫu phiếu</label><select class="in" id="fTpl"' + (locked && T0.length < 2 ? ' disabled' : '') + '>' +
       groups.map(function (g) { return g[1].length ? '<optgroup label="' + g[0] + '">' + g[1].map(function (t) { return '<option value="' + t.id + '"' + (t.id === ex.tplId ? ' selected' : '') + '>' + esc(t.name) + '</option>'; }).join('') + '</optgroup>' : ''; }).join('') + '</select>' +
-      (!isNew && ex.results.length ? '<div class="small mut">Đã có bài chấm nên không đổi được mẫu phiếu.</div>' : '') +
+      (locked ? '<div class="small mut">' + (T0.length < 2 ? 'Đã có bài chấm nên không đổi được mẫu phiếu.' : 'Đã có bài chấm: chỉ đổi được sang mẫu cùng cấu trúc. Bài đã chấm giữ nguyên, nên quét lại để đọc theo mẫu mới.') + '</div>' : '') +
       '<label class="f">Cấu trúc đề</label><select class="in" id="fPreset"></select>' +
       '<div id="fCfg"></div>' +
       '<div class="row" style="margin-top:16px"><button class="btn pri big grow" id="fSave">' + (isNew ? 'Tạo bài' : 'Lưu') + '</button></div>' +
