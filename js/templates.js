@@ -66,6 +66,61 @@
     };
   }
 
+
+  // ---------- Phiếu chuẩn Bộ GD (bản in đen: SBD 8 số, mã đề 4 số) — v1.17 ----------
+  // Toạ độ đo trực tiếp từ file phieu/phieu-chuan-bo-gd.pdf (A4), quy về đơn vị 800x1130 như phiếu BGD.
+  function makeBGDChuan() {
+    var b = [], r = 6.72;
+    var idY = [124.9, 146.8, 168.7, 190.59, 212.49, 234.39, 256.29, 278.18, 300.08, 321.98];
+    [539.22, 554.64, 570.07, 585.49, 600.92, 616.34, 631.77, 647.19].forEach(function (x, c) { idY.forEach(function (y, d) { b.push({ t: 'sbd', col: c, v: DIG[d], x: x, y: y, r: r }); }); });
+    [684.52, 699.94, 715.37, 730.79].forEach(function (x, c) { idY.forEach(function (y, d) { b.push({ t: 'made', col: c, v: DIG[d], x: x, y: y, r: r }); }); });
+    var p1X = [[111.7, 144.65, 177.59, 210.54], [276.04, 308.99, 341.93, 374.88], [440.38, 473.33, 506.27, 539.22], [604.73, 637.67, 670.61, 703.56]];
+    var p1Y = [431.46, 448.41, 465.36, 482.3, 499.25, 516.2, 533.14, 550.09, 567.04, 583.98];
+    p1X.forEach(function (xs, blk) { p1Y.forEach(function (y, row) { xs.forEach(function (x, o) { b.push({ t: 'mcq', s: 0, q: blk * 10 + row, o: LET[o], x: x, y: y, r: r }); }); }); });
+    var p2X = [[111.7, 144.65], [177.59, 210.54], [276.23, 309.18], [342.12, 375.07], [440.77, 473.71], [506.65, 539.6], [605.3, 638.24], [671.19, 704.13]];
+    var p2Y = [677.09, 694.04, 710.99, 727.93];
+    p2X.forEach(function (xs, q) { p2Y.forEach(function (y, sub) {
+      b.push({ t: 'tf', s: 1, q: q, sub: sub, v: 'D', x: xs[0], y: y, r: r });
+      b.push({ t: 'tf', s: 1, q: q, sub: sub, v: 'S', x: xs[1], y: y, r: r });
+    }); });
+    var p3X0 = [106.18, 211.68, 317.18, 422.68, 528.17, 633.67], dx = 22.47;
+    var p3D = [863.31, 880.83, 898.35, 915.87, 933.38, 950.9, 968.42, 985.94, 1003.46, 1020.97];
+    p3X0.forEach(function (x0, q) {
+      var xs = [x0, x0 + dx, x0 + 2 * dx, x0 + 3 * dx];
+      b.push({ t: 'short', s: 2, q: q, col: 0, v: '-', x: xs[0], y: 828.28, r: r });
+      b.push({ t: 'short', s: 2, q: q, col: 1, v: ',', x: xs[1], y: 845.79, r: r });
+      b.push({ t: 'short', s: 2, q: q, col: 2, v: ',', x: xs[2], y: 845.79, r: r });
+      xs.forEach(function (x, c) { p3D.forEach(function (y, d) { b.push({ t: 'short', s: 2, q: q, col: c, v: DIG[d], x: x, y: y, r: r }); }); });
+    });
+    var small = [[665.3, 223.9], [665.3, 334.0], [234.9, 404.4], [399.4, 404.4], [564, 404.4], [234.9, 600.5], [399.4, 600.5], [564, 600.5],
+      [234.9, 628.3], [399.4, 628.3], [564, 628.3], [234.9, 743.7], [399.4, 743.7], [564, 743.7],
+      [188.1, 758.6], [293.6, 758.6], [504.6, 758.6], [610.1, 758.6],
+      [188.1, 1055.2], [293.6, 1055.2], [399.1, 1055.2], [504.6, 1055.2], [610.1, 1055.2]];
+    return {
+      id: 'bgdchuan', name: 'Phiếu chuẩn Bộ GD – in đen (SBD 8 số, mã đề 4 số)', family: 'bgd', builtin: true,
+      pdf: 'phieu/phieu-chuan-bo-gd.pdf',
+      page: { w: 800, h: 1130 }, ink: '#222', channel: 'gray',
+      corners: [[49.4, 48], [749.5, 48], [749.5, 1081.5], [49.4, 1081.5]], cornerSize: 20.6,
+      extras: [[523.2, 48, 20.6], [519.8, 354.2, 20.6], [749.5, 354.2, 20.6], [49.4, 354.2, 20.6]].concat(small.map(function (p) { return [p[0], p[1], 10.3]; })),
+      sbd: { cols: 8 }, made: { cols: 4, values: DIG },
+      sections: [
+        { type: 'mcq', n: 40, k: 4, title: 'PHẦN I', points: 0.25 },
+        { type: 'tf', n: 8, title: 'PHẦN II', scale: [0.1, 0.25, 0.5, 1] },
+        { type: 'short', n: 6, title: 'PHẦN III', points: 0.25 }
+      ],
+      bubbles: b,
+      deco: {
+        title: [290, 70, 'PHIẾU TRẢ LỜI TRẮC NGHIỆM', 20],
+        texts: [[593, 84, '7. Số báo danh', 13], [708, 84, '8. Mã đề thi', 13], [89, 402, 'PHẦN I', 13, 1], [89, 628, 'PHẦN II', 13, 1], [89, 771, 'PHẦN III', 13, 1]],
+        rects: [[64.7, 126.8, 152.3, 207.6], [226.5, 126.8, 274.3, 207.6], [530.8, 113.5, 125.3, 220.9], [675.9, 113.5, 64.0, 220.9],
+          [82.8, 402.9, 139.9, 198.0], [247.1, 402.9, 140.0, 198.0], [411.4, 402.9, 140.0, 198.0], [575.8, 402.9, 139.9, 198.0],
+          [82.8, 627.6, 78.3, 116.1], [161.1, 627.6, 61.6, 116.1], [247.3, 627.6, 78.4, 116.1], [325.7, 627.6, 61.6, 116.1],
+          [411.8, 627.6, 78.4, 116.1], [490.2, 627.6, 61.6, 116.1], [576.4, 627.6, 78.3, 116.1], [654.7, 627.6, 61.6, 116.1],
+          [82.9, 774.4, 105.5, 264.5], [188.4, 774.4, 105.5, 264.5], [293.9, 774.4, 105.5, 264.5], [399.4, 774.4, 105.5, 264.5], [504.9, 774.4, 105.5, 264.5], [610.4, 774.4, 105.5, 264.5]]
+      }
+    };
+  }
+
   // ---------- ZipGrade 50 câu ABCD (Mã đề A–E, SBD 4 số) — đơn vị: px ảnh 547x798 ----------
   function makeZG50() {
     var b = [], r = 6;
@@ -216,7 +271,7 @@
     return o.join('');
   }
 
-  var BUILTIN = [makeBGD(), makeZG50(), makeZGTHPT()];
+  var BUILTIN = [makeBGDChuan(), makeBGD(), makeZG50(), makeZGTHPT()];
   SL.BUILTIN.forEach(function (d) { BUILTIN.push(fromLayout(d)); });
 
   function maxScore(T, cfg) {

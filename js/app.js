@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.16.0';
+  var VERSION = '1.17.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -563,7 +563,7 @@
   }
   function viewExamForm(ex) {
     var isNew = !ex;
-    ex = ex || { name: '', classIds: D.classes[0] ? [D.classes[0].id] : [], tplId: 'bgd', cfg: null, keys: {}, maps: {}, results: [], created: new Date().toISOString() };
+    ex = ex || { name: '', classIds: D.classes[0] ? [D.classes[0].id] : [], tplId: 'bgdchuan', cfg: null, keys: {}, maps: {}, results: [], created: new Date().toISOString() };
     setTop(isNew ? 'Bài kiểm tra mới' : 'Sửa bài kiểm tra', isNew ? '#/' : '#/exam/' + ex.id);
     var T0 = allTemplates();
     var groups = [['Phiếu BGD', T0.filter(function (t) { return t.family === 'bgd'; })], ['ZipGrade', T0.filter(function (t) { return t.family === 'zipgrade'; })], ['Phiếu riêng (in từ app)', T0.filter(function (t) { return t.family === 'custom'; })]];
@@ -1327,6 +1327,7 @@
 
   // ---------- In phiếu ----------
   function printSheet(T, opts) {
+    if (T.pdf) { window.open(T.pdf, '_blank'); return; } // v1.17: phiếu chuẩn Bộ in thẳng từ file PDF gốc
     var pa = $('#printArea');
     pa.innerHTML = '<div class="page">' + Templates.renderSVG(T, opts || {}) + '</div>';
     setTimeout(function () { window.print(); }, 100);
