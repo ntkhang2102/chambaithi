@@ -538,20 +538,66 @@
     return det.corners.map(function (p) { return [p[0] * sm.s, p[1] * sm.s]; });
   }
 
-  // Hàm đổi toạ độ mẫu → toạ độ ảnh gốc từ r.warp (giống makeMapper)
+  // Hàm đổi toạ độ mẫu → toạ độ ảnh gốc từ r.warp (dùng để nắn ảnh phiếu, kiểm tra che tay).
+  // v1.15: thay nội suy IDW (tạo vùng phẳng + gấp khúc giữa các ô phụ, cong ở mép giấy) bằng
+  // một mặt cong trơn (đa thức bậc 3, có loại điểm lệch) khớp với sai lệch của các ô phụ so với 4 góc.
+  // Ống kính điện thoại làm thẳng thành cong đều (méo thùng) → mặt trơn bù đúng cả vùng không có ô phụ.
+  function fitResidual(pts, cu) {
+    // pts: [{u:[x,y], dx, dy}], cu: 4 góc mẫu (sai lệch 0)
+    var xs = cu.map(function (c) { return c[0]; }), ys = cu.map(function (c) { return c[1]; });
+    var cx = (Math.min.apply(null, xs) + Math.max.apply(null, xs)) / 2, cy = (Math.min.apply(null, ys) + Math.max.apply(null, ys)) / 2;
+    var hx = (Math.max.apply(null, xs) - Math.min.apply(null, xs)) / 2 || 1, hy = (Math.max.apply(null, ys) - Math.min.apply(null, ys)) / 2 || 1;
+    var data = pts.map(function (p) { return { x: (p.u[0] - cx) / hx, y: (p.u[1] - cy) / hy, dx: p.dx, dy: p.dy, w: 1 }; });
+    cu.forEach(function (c) { data.push({ x: (c[0] - cx) / hx, y: (c[1] - cy) / hy, dx: 0, dy: 0, w: 2 }); });
+    function terms(x, y, deg) {
+      var t = [1, x, y];
+      if (deg >= 2) t.push(x * x, x * y, y * y);
+      if (deg >= 3) t.push(x * x * x, x * x * y, x * y * y, y * y * y);
+      return t;
+    }
+    function fit(use) {
+      var n = use.length, deg = n >= 16 ? 3 : n >= 10 ? 2 : n >= 6 ? 1 : 0;
+      if (!deg) return null;
+      var m = terms(0, 0, deg).length, A = [], bx = [], by = [], i, j, k;
+      for (i = 0; i < m; i++) { A.push(new Array(m).fill(0)); bx.push(0); by.push(0); }
+      use.forEach(function (d) {
+        var t = terms(d.x, d.y, deg);
+        for (i = 0; i < m; i++) { bx[i] += d.w * t[i] * d.dx; by[i] += d.w * t[i] * d.dy; for (j = 0; j < m; j++) A[i][j] += d.w * t[i] * t[j]; }
+      });
+      for (k = 1; k < m; k++) A[k][k] += 0.02 * (k >= 6 ? 3 : 1); // chống dao động khi ô phụ thưa
+      var cxs = solve(A.map(function (r) { return r.slice(); }), bx), cys = solve(A, by);
+      if (!cxs || !cys || cxs.some(function (v) { return !isFinite(v); }) || cys.some(function (v) { return !isFinite(v); })) return null;
+      return { deg: deg, cx: cxs, cy: cys };
+    }
+    function ev(f, x, y) { var t = terms(x, y, f.deg), a = 0, b = 0; for (var i = 0; i < t.length; i++) { a += t[i] * f.cx[i]; b += t[i] * f.cy[i]; } return [a, b]; }
+    var use = data, f = fit(use);
+    for (var it = 0; it < 3 && f; it++) {
+      var err = use.map(function (d) { var e = ev(f, d.x, d.y); return Math.hypot(e[0] - d.dx, e[1] - d.dy); });
+      var srt = err.slice().sort(function (a, b) { return a - b; }), med = srt[Math.floor(srt.length / 2)];
+      var lim = Math.max(2.5, med * 3);
+      var keep = use.filter(function (d, i) { return d.w > 1 || err[i] <= lim; }); // 4 góc luôn giữ
+      if (keep.length === use.length) break;
+      use = keep; f = fit(use);
+    }
+    if (!f) return null;
+    return function (x, y) { return ev(f, (x - cx) / hx, (y - cy) / hy); };
+  }
   function warpMapper(w) {
+    var R = 0;
+    if (w.res && w.res.length) {
+      R = w._fit;
+      if (R === undefined) {
+        R = fitResidual(w.res, w.cu) || 0;
+        try { Object.defineProperty(w, '_fit', { value: R, enumerable: false, configurable: true, writable: true }); } catch (e) {}
+      }
+    }
     return function (x, y) {
       var p = applyH(w.H, x, y);
-      if (w.res.length) {
-        var sw = 0, sx = 0, sy = 0, i, d2, wt;
-        for (i = 0; i < w.res.length; i++) { d2 = Math.pow(w.res[i].u[0] - x, 2) + Math.pow(w.res[i].u[1] - y, 2) + 1; wt = 1 / (d2 * d2); sw += wt; sx += wt * w.res[i].dx; sy += wt * w.res[i].dy; }
-        for (i = 0; i < w.cu.length; i++) { d2 = Math.pow(w.cu[i][0] - x, 2) + Math.pow(w.cu[i][1] - y, 2) + 1; sw += 1 / (d2 * d2); }
-        p[0] += sx / sw; p[1] += sy / sw;
-      }
+      if (R) { var d = R(x, y); p[0] += d[0]; p[1] += d[1]; }
       return [p[0] * w.k, p[1] * w.k];
     };
   }
-  var api = { sharpness: sharpness, coverCheck: coverCheck, warpMapper: warpMapper, _components: components, processImageData: processImageData, quickDetect: quickDetect, detect: detect, read: read, homography: homography, applyH: applyH, grayFromRGBA: grayFromRGBA, downscale: downscale };
+  var api = { _fitResidual: fitResidual, sharpness: sharpness, coverCheck: coverCheck, warpMapper: warpMapper, _components: components, processImageData: processImageData, quickDetect: quickDetect, detect: detect, read: read, homography: homography, applyH: applyH, grayFromRGBA: grayFromRGBA, downscale: downscale };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Scanner = api;
 })(this);
