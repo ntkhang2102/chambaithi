@@ -323,7 +323,7 @@
 
     function buildSheet(name, title, lines, withClass) {
       var info = ['STT', 'SBD', 'HỌ VÀ TÊN', ''].concat(withClass ? ['LỚP'] : []).concat(['Mã', 'ĐIỂM']);
-      var E = info.length - 1, CM = E - 1, C0 = E + 1 + nParts, LC = C0 + cols.length - 1;
+      var E = info.length - 1, CM = E - 1, ACT = cfg.map(function (c, si) { return c.n > 0 ? si : -1; }).filter(function (v) { return v >= 0; }), PC = ACT.length > 1 ? ACT.length : 0, C0 = E + 1 + PC, LC = C0 + cols.length - 1;
       var HR = LC + 1, HM = LC + 2; // 2 cột phụ (ẩn): dòng trong DATA, dòng mã đề trong MÃ ĐỀ
       var r0 = 6, last = r0 + lines.length, r1 = Math.max(r0, last - 1);
       var rows = [[{ v: title, s: 'titlec' }], [], [], [], [], []], merges = ['A1:' + XLc(LC) + '1'], heights = [18, 14.4, 30];
@@ -332,7 +332,10 @@
       for (var r3 = 3; r3 <= 5; r3++) for (var i3 = 0; i3 <= E; i3++) rows[r3][i3] = { v: '', s: 'h2' };
       rows[3][0] = { v: 'THỐNG KÊ CÂU SAI', s: 'h2' }; merges.push('A4:' + XLc(E - 1) + '6');
       rows[3][E] = { v: 'Số sai', s: 'h2' }; rows[4][E] = { v: '% sai', s: 'h2' }; rows[5][E] = { v: 'ĐA', s: 'h2' };
-      cfg.forEach(function (c, si) { rows[2][E + 1 + si] = { v: nParts > 1 ? 'PHẦN\n' + (si + 1) : 'SỐ CÂU\nĐÚNG', s: 'h10' }; for (var r = 3; r <= 5; r++) rows[r][E + 1 + si] = { v: '', s: 'h2' }; });
+      // v1.16: chỉ có cột điểm cho các phần có câu, và chỉ khi có từ 2 phần trở lên
+      // (đề 1 phần như Anh văn 40 câu: bỏ cột SỐ CÂU ĐÚNG / PHẦN 1-2-3)
+      function PCOL(si) { return E + 1 + ACT.indexOf(si); }
+      if (PC) ACT.forEach(function (si) { rows[2][PCOL(si)] = { v: 'PHẦN\n' + (si + 1), s: 'h10' }; for (var r = 3; r <= 5; r++) rows[r][PCOL(si)] = { v: '', s: 'h2' }; });
       var SC = arng(r0, E, r1), NB = 'COUNT(' + SC + ')';
       var colOf = {};
       cols.forEach(function (col, j) { colOf[col.kind + '|' + col.s + '|' + col.q + '|' + (col.sub == null ? '' : col.sub)] = C0 + j; });
@@ -418,14 +421,14 @@
           var R = A1(ri, cs[0]) + ':' + A1(ri, cs[cs.length - 1]);
           if (c.type === 'tf') return 'SUM(' + cs.map(function (cc) { return A1(ri, cc); }).join(',') + ')';
           var cnt = 'SUMPRODUCT(--(LEN(' + R + ')=0))';
-          return nParts > 1 ? cnt + '*' + c.points : cnt;
+          return cnt + '*' + (c.points || 0);
         });
-        cfg.forEach(function (c, si) {
+        if (PC) ACT.forEach(function (si) {
           var v = '';
-          if (g && !g.noKey) { var p = g.parts[si]; v = nParts > 1 ? p.score : p.ok; sums[si] += v; }
-          row[E + 1 + si] = { v: v, s: 'n2', f: 'IF(' + OFF + ',"",ROUND(' + partF[si] + ',2))' };
+          if (g && !g.noKey) { var p = g.parts[si]; v = p.score; sums[si] += v; }
+          row[PCOL(si)] = { v: v, s: 'n2', f: 'IF(' + OFF + ',"",ROUND(' + partF[si] + ',2))' };
         });
-        var tot = nParts > 1 ? cfg.map(function (c, si) { return A1(ri, E + 1 + si); }).join('+') : A1(ri, E + 1) + '*' + (cfg[0].points || 0);
+        var tot = PC ? ACT.map(function (si) { return A1(ri, PCOL(si)); }).join('+') : ACT.length ? partF[ACT[0]] : '0';
         if (g && !g.noKey) scores.push(g.score);
         row[E] = { v: !g ? 'X' : g.noKey ? 'Chưa có ĐA' : g.score, s: !g || g.noKey ? 'blank' : scoreStyle(g.score), x: !g || g.noKey ? 'blank' : 'n2b',
           f: 'IF(' + rR + '=0,"X",IF(' + rM + '=0,"Chưa có ĐA",ROUND(' + tot + ',2)))' };
@@ -445,7 +448,7 @@
       if (CM > 1) merges.push('A' + (last + 1) + ':' + XLc(CM - 1) + (last + 1));
       sr[CM] = { v: 'TB', s: 'sum' };
       sr[E] = { v: avg, s: 'n2b', f: 'IF(' + NB + '=0,0,ROUND(AVERAGE(' + SC + '),2))' };
-      cfg.forEach(function (c, si) { sr[E + 1 + si] = { v: cnt ? r2(sums[si] / cnt) : 0, s: 'n2b', f: 'IFERROR(ROUND(AVERAGE(' + arng(r0, E + 1 + si, r1) + '),2),0)' }; });
+      if (PC) ACT.forEach(function (si) { sr[PCOL(si)] = { v: cnt ? r2(sums[si] / cnt) : 0, s: 'n2b', f: 'IFERROR(ROUND(AVERAGE(' + arng(r0, PCOL(si), r1) + '),2),0)' }; });
       var mxw = Math.max(1, Math.min(4, Math.floor(cols.length / 2))), mnw = Math.max(1, Math.min(4, cols.length - mxw));
       sr[C0] = { v: 'MAX: ' + fmtNum(mx), s: 'max', f: 'IF(' + NB + '=0,"MAX: ","MAX: "&MAX(' + SC + '))' };
       for (z = 1; z < mxw; z++) sr[C0 + z] = { v: '', s: 'max' };
@@ -455,14 +458,14 @@
       if (mnw > 1) merges.push(A1(last, C0 + mxw) + ':' + A1(last, C0 + mxw + mnw - 1));
       rows[last] = sr; heights[last] = 16.95; heights[last + 1] = 7.2;
       // bảng xếp loại nằm ngang dưới bảng điểm
-      var br = last + 2, bc = bandCounts(scores, maxS), lab0 = E + 1, lab1 = Math.max(E + 1, C0 - 1);
+      var br = last + 2, bc = bandCounts(scores, maxS), BC0 = PC ? C0 : C0 + 2, lab0 = E + 1, lab1 = Math.max(E + 1, BC0 - 1);
       var bh = [], bv = [];
       for (var lc = lab0; lc <= lab1; lc++) { bh[lc] = { v: '', s: 'h' }; bv[lc] = { v: '', s: 'h' }; }
       bh[lab0] = { v: 'Xếp loại' + (maxS !== 10 ? '\n(thang 10)' : ''), s: 'h' };
       merges.push(A1(br, lab0) + ':' + A1(br + 1, lab1));
       var bBoxes = [[br, lab0, br + 1, lab1]];
       BANDS.forEach(function (b, i) {
-        var c = C0 + i * 5;
+        var c = BC0 + i * 5;
         for (var t = 0; t < 5; t++) { bh[c + t] = { v: '', s: 'bandh' }; bv[c + t] = { v: '', s: t < 3 ? 'cb' : 'pctw' }; }
         bh[c] = { v: b.name + ' (' + b.label + ')', s: 'bandh' };
         bv[c] = { v: bc[i], s: 'cb', f: bandF(SC, maxS, i) };
@@ -473,12 +476,12 @@
       rows[br] = bh; rows[br + 1] = bv; heights[br] = heights[br + 1] = 16.95;
       // độ rộng cột theo mẫu đã chỉnh (vừa 1 trang A4 ngang)
       var widths = [4.33, 5.55, 18.2, 7.33].concat(withClass ? [5.6] : []).concat([4.2, 6.1]);
-      cfg.forEach(function () { widths.push(nParts > 1 ? 6.78 : 7.2); });
+      for (var pw = 0; pw < PC; pw++) widths.push(6.78);
       cols.forEach(function (c) { widths.push(c.kind === 'short' ? 4.78 : c.kind === 'tfq' ? 4.8 : c.kind === 'sep' ? 3.33 : c.kind === 'tf' ? 3.66 : 3.78); });
       widths.push(6, 6);
-      while (widths.length < C0 + BANDS.length * 5) widths.push(3.78);
+      while (widths.length < BC0 + BANDS.length * 5) widths.push(3.78);
       // khung đậm: cả bảng, dòng tiêu đề, khối thống kê câu sai, từng nhóm cột (thông tin / điểm phần / Phần I / từng câu Đúng-Sai / Phần III)
-      var boxes = [[2, 0, r1, LC], [2, 0, 2, LC], [3, 0, 5, LC], [2, 0, r1, E], [2, E + 1, r1, C0 - 1]];
+      var boxes = [[2, 0, r1, LC], [2, 0, 2, LC], [3, 0, 5, LC], [2, 0, r1, E]].concat(PC ? [[2, E + 1, r1, C0 - 1]] : []);
       var g0 = null;
       cols.forEach(function (col, j) {
         var key = col.kind === 'sep' ? 'sep' + j : col.kind === 'mcq' || col.kind === 'short' ? 's' + col.s : 's' + col.s + 'q' + col.q;

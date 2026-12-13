@@ -223,6 +223,13 @@
       var p = applyH(H, e.u[0], e.u[1]);
       res.push({ u: e.u, dx: e.p[0] - p[0], dy: e.p[1] - p[1] });
     });
+    // v1.16: dùng toàn bộ ô đen (4 góc + mọi ô phụ) khớp một mặt cong trơn → định vị đều cả phiếu,
+    // kể cả vùng SBD / mã đề và hai mép giấy; ô phụ bắt nhầm bị loại. Không khớp được thì dùng cách cũ.
+    var fitR = res.length ? fitResidual(res, det.cornersU) : null;
+    if (fitR) return function (x, y) {
+      var p = applyH(H, x, y), d = fitR(x, y);
+      return [(p[0] + d[0]) * mul, (p[1] + d[1]) * mul];
+    };
     return function (x, y) {
       var p = applyH(H, x, y);
       if (res.length) {
@@ -369,13 +376,32 @@
     var span = Math.max(0.2, bref - base);
     var out = { sbd: '', made: '', ans: T.sections.map(function (s) { var a = []; for (var i = 0; i < s.n; i++) a.push(s.type === 'tf' ? [null, null, null, null] : (s.type === 'short' ? ['', '', '', ''] : null)); return a; }) };
     var sbdCols = [], madeCols = [];
+    // v1.16: ô SBD / mã đề có chữ số in sẵn bên trong (0, 8, 9 nhiều mực hơn 1, 7) → cột bỏ trống vẫn có ô
+    // "đậm hơn" và bị đọc ảo. Ước lượng phần mực in thêm của từng hàng chữ số từ các cột cùng hàng
+    // (đa số cột không tô hàng đó) rồi trừ đi, có giới hạn để ô tô thật vẫn đủ đậm.
+    var inkOff = {};
+    (function () {
+      var rows = {}, all = [];
+      B.forEach(function (x) { if (x.b.t === 'sbd' || x.b.t === 'made') (rows[x.b.v] = rows[x.b.v] || []).push(x.d); });
+      var keys = Object.keys(rows).filter(function (v) { return rows[v].length >= 4; }); // chỉ hàng có đủ nhiều cột để so
+      if (keys.length < 5) return;
+      var q = {};
+      keys.forEach(function (v) { var a = rows[v].slice().sort(function (u, w) { return u - w; }); q[v] = a[Math.min(a.length - 1, 1)]; all.push(q[v]); });
+      all.sort(function (u, w) { return u - w; });
+      var mid = all[Math.floor(all.length / 2)];
+      keys.forEach(function (v) { inkOff[v] = Math.max(0, Math.min(0.2 * span, q[v] - mid)); });
+    })();
     Object.keys(groups).forEach(function (k) {
       var g = groups[k], b0 = g[0].b;
       // nền cục bộ = ô sáng nhất trong nhóm (bù bóng đổ), không vượt quá mức nền chung quá nhiều
       var loc = Math.min.apply(null, g.map(function (x) { return x.d; }));
       var ref = Math.min(loc, base + 0.5 * span);
       if (g.length < 3) ref = Math.min(ref, base + 0.15);
-      g.forEach(function (x) { x.f = Math.max(0, (x.d - ref) / span); });
+      var idg = b0.t === 'sbd' || b0.t === 'made';
+      if (idg) { var adj = g.map(function (x) { return x.d - (inkOff[x.b.v] || 0); }); ref = Math.min(Math.min.apply(null, adj), base + 0.5 * span); }
+      // sau khi trừ mực chữ số, ô trống SBD/mã đề còn rất nhạt → nới ngưỡng một chút để ô tô nhạt vẫn nhận
+      var idk = idg ? 0.8 : 1;
+      g.forEach(function (x) { x.f = Math.max(0, (x.d - (idg ? inkOff[x.b.v] || 0 : 0) - ref) / span / idk); });
       var r = pick(g.map(function (x) { return { f: x.f, b: x.b }; }), b0.t === 'short' ? thr + 0.04 : thr, b0.t === 'short' ? 0.72 : 0.6);
       g.forEach(function (x) { x.on = !!x.b.on; });
       if (b0.t === 'sbd') sbdCols[b0.col] = r.v;
