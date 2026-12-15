@@ -415,7 +415,17 @@
       for (var i = 0; i < n; i++) { var v = cols[i]; s += v == null ? '' : (v.length > 1 ? '?' : v); }
       return s;
     }
-    out.sbd = idStr(sbdCols, T.sbd.cols);
+    // v1.18: phiếu 8 cột SBD có thể tô 7900xxxx (đủ 8 cột) hoặc chỉ xxxx (4 cột bất kì, thường là 4 cột đầu hoặc cuối).
+    // 4 cột đầu nhìn ra là 7900 (≥ 2 cột rõ, không cột nào trái) thì bù cột mờ / tô đôi ở phần 7900;
+    // cột trống trong 4 số cuối ghi "?" để báo chưa rõ SBD, không dồn số lại thành SBD khác.
+    function sbdStr(cols, n) {
+      if (n !== 8) return idStr(cols, n);
+      var pre = '7900', hit = 0, bad = 0, tail = '', nt = 0;
+      for (var i = 0; i < 4; i++) { var v = cols[i]; if (v == null) continue; if (v === pre[i]) hit++; else if (v.indexOf(pre[i]) < 0) bad++; }
+      for (var j = 4; j < 8; j++) { var u = cols[j]; if (u != null) nt++; tail += u == null || u.length > 1 ? '?' : u; }
+      return hit >= 2 && !bad && nt ? pre + tail : idStr(cols, n);
+    }
+    out.sbd = sbdStr(sbdCols, T.sbd.cols);
     out.made = idStr(madeCols, T.made.cols);
     // v1.14 (cách của NKZip): đọc lại cùng khung hình ở vài mức ngưỡng khác để bỏ phiếu (SBD, mã đề, Phần I, II).
     // Phần III không đọc lại ở đây – đã có bước lấy trung bình độ đậm qua các khung hình + sửa theo dạng đáp án.
@@ -433,7 +443,7 @@
           else if (b0.t === 'mcq') ans[b0.s][b0.q] = v;
           else if (b0.t === 'tf') ans[b0.s][b0.q][b0.sub] = v;
         });
-        return { sbd: idStr(sc, T.sbd.cols), made: idStr(mc, T.made.cols), ans: ans };
+        return { sbd: sbdStr(sc, T.sbd.cols), made: idStr(mc, T.made.cols), ans: ans };
       });
     }
     // trả lời ngắn: ghép các cột

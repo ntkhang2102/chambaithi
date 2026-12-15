@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.17.1';
+  var VERSION = '1.18.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -1035,7 +1035,7 @@
     modal('<h2 style="margin-top:0">Chọn học sinh</h2><input class="in" id="psQ" placeholder="Gõ tên hoặc SBD để tìm" autocomplete="off"><div id="psL" class="ps-list"></div><div class="row" style="justify-content:flex-end;margin-top:8px"><button class="btn" data-close>Đóng</button></div>', function (box, close) {
       var low = function (x) { return String(x || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/đ/g, 'd'); };
       var draw = function () {
-        var q = low($('#psQ', box).value.trim());
+        var q = low($('#psQ', box).value.trim()).replace(/^7900(?=\d{4}$)/, '');
         var list = st.filter(function (s) { return !q || low(s.sbd + ' ' + s.ho + ' ' + s.ten).indexOf(q) >= 0; });
         $('#psL', box).innerHTML = list.map(function (s) {
           var n = (ex.results || []).filter(function (r) { return Report.sbdKey(r.sbd) === Report.sbdKey(s.sbd); }).length;
@@ -1136,7 +1136,7 @@
       el.innerHTML = '<div class="rv-top"><button class="icon-btn" id="rvX" aria-label="Đóng">&#10005;</button><button class="icon-btn" id="rvP"' + (idx ? '' : ' disabled') + '>&#8249;</button><div class="grow center"><b>Bài ' + (idx + 1) + ' / ' + ids.length + '</b><div class="small" style="opacity:.85">' + esc(ex.name) + '</div></div><button class="icon-btn" id="rvN"' + (idx < ids.length - 1 ? '' : ' disabled') + '>&#8250;</button></div>' +
         '<div class="rv-body">' +
         '<div class="rp-head"><div class="grow" style="min-width:0"><div class="rp-name">' + (s ? esc(s.ho + ' ' + s.ten) : esc(res.name || '') || '<span class="mut">(không rõ tên)</span>') + (s && s.lop ? ' <span class="small mut">· ' + esc(s.lop) + '</span>' : '') + '</div>' +
-        '<div class="row" style="gap:6px;margin-top:3px"><span class="small mut">SBD</span><input class="in sm" id="rvSbd" value="' + esc(res.sbd) + '" inputmode="numeric" style="width:76px"><span class="small mut">Mã</span><input class="in sm" id="rvMade" value="' + esc(res.made) + '" style="width:54px">' + (st.length ? '<button class="btn sm" id="rvPick" title="Chọn học sinh trong danh sách">&#128100;</button>' : '') +
+        '<div class="row" style="gap:6px;margin-top:3px"><span class="small mut">SBD</span><input class="in sm" id="rvSbd" value="' + esc(res.sbd) + '" inputmode="numeric" style="width:96px"><span class="small mut">Mã</span><input class="in sm" id="rvMade" value="' + esc(res.made) + '" style="width:54px">' + (st.length ? '<button class="btn sm" id="rvPick" title="Chọn học sinh trong danh sách">&#128100;</button>' : '') +
         '<button class="btn sm' + (res.chk === 'flag' ? ' danger' : '') + '" id="rvFlag" title="Đánh dấu cần xem lại">&#128681;</button>' +
         '<button class="btn sm' + (res.chk === 'ok' ? ' pri' : '') + '" id="rvOk" title="Đã kiểm tra xong – bỏ khỏi danh sách cần xem lại">&#10003; Đã xem</button></div></div>' +
         '<div class="right"><div class="score-big">' + (g.noKey ? '—' : fmt(g.score)) + '</div><div class="small mut">' + (g.noKey ? '' : g.parts.map(function (p) { return p.ok + '/' + p.tot; }).join(' · ')) + '</div></div></div>' +
@@ -2191,7 +2191,7 @@
         }).join('');
         box.innerHTML =
           '<div class="rp-head"><div class="grow" style="min-width:0"><div class="rp-name">' + (I.s ? esc(I.s.ho + ' ' + I.s.ten) : '<span class="mut">(không rõ tên)</span>') + '</div>' +
-          '<div class="row" style="gap:6px;margin-top:3px"><span class="small mut">SBD</span><input class="in sm" id="rsSbd" value="' + esc(res.sbd) + '" inputmode="numeric" style="width:76px"><span class="small mut">Mã</span><input class="in sm" id="rsMade" value="' + esc(res.made) + '" style="width:54px">' + (st.length ? '<button class="btn sm" id="rsPick" title="Chọn học sinh trong danh sách">&#128100;</button>' : '') + '</div></div>' +
+          '<div class="row" style="gap:6px;margin-top:3px"><span class="small mut">SBD</span><input class="in sm" id="rsSbd" value="' + esc(res.sbd) + '" inputmode="numeric" style="width:96px"><span class="small mut">Mã</span><input class="in sm" id="rsMade" value="' + esc(res.made) + '" style="width:54px">' + (st.length ? '<button class="btn sm" id="rsPick" title="Chọn học sinh trong danh sách">&#128100;</button>' : '') + '</div></div>' +
           '<div class="right"><div class="score-big">' + (g.noKey ? '—' : fmt(g.score)) + '</div><div class="small mut">' + (g.noKey ? '' : g.parts.map(function (p) { return p.ok + '/' + p.tot; }).join(' · ')) + '</div></div></div>' +
           (I.warns.length ? '<div class="rp-warn">⚠ ' + I.warns.join(' · ') + '</div>' : '') +
           (st.length && !I.s ? '<div class="rp-pick"><div class="row" style="gap:6px"><b class="small">' + (res.sbd ? 'SBD ' + esc(res.sbd) + ' không có trong DS' : 'Thiếu SBD') + ' – chạm tên để gán:</b><input class="in sm grow" id="rsQ" placeholder="Tìm tên…" autocomplete="off" style="min-width:90px"></div><div class="rp-chips" id="rsChips"></div></div>' : '') +
@@ -2211,7 +2211,7 @@
           var low = function (x) { return String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd'); };
           var has = function (s0) { return (ex.results || []).some(function (r) { return r !== res && Report.sbdKey(r.sbd) === Report.sbdKey(s0.sbd); }); };
           var drawChips = function () {
-            var q = low(($('#rsQ') || {}).value || '');
+            var q = low((($('#rsQ') || {}).value || '').trim()).replace(/^7900(?=\d{4}$)/, '');
             var list = st.filter(function (s0) { return !q || low(s0.ho + ' ' + s0.ten + ' ' + s0.sbd).indexOf(q) >= 0; });
             list.sort(function (a, b) { return (has(a) ? 1 : 0) - (has(b) ? 1 : 0); }); // chưa có bài lên trước
             $('#rsChips').innerHTML = list.map(function (s0) { return '<button class="rp-chip' + (has(s0) ? ' done' : '') + '" data-sbd="' + esc(s0.sbd) + '">' + esc(s0.ten) + ' <small>' + esc(s0.ho.split(' ').slice(-1)[0] || '') + ' · ' + esc(s0.sbd) + '</small></button>'; }).join('') || '<span class="small mut">Không thấy</span>';

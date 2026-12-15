@@ -97,8 +97,10 @@
     var i = full.lastIndexOf(' ');
     return i < 0 ? { ho: '', ten: full } : { ho: full.slice(0, i), ten: full.slice(i + 1) };
   }
-  function sbdKey(s) { s = String(s == null ? '' : s).replace(/\D/g, ''); return s.replace(/^0+(?=\d)/, ''); }
+  // v1.18: SBD có 2 dạng của cùng một học sinh: 8 số 7900xxxx (phiếu chuẩn Bộ) và 4 số xxxx (ZipGrade) → quy về 4 số cuối
+  function sbdKey(s) { s = String(s == null ? '' : s).replace(/\D/g, '').replace(/^7900(?=\d{4}$)/, ''); return s.replace(/^0+(?=\d)/, ''); }
   function findStudent(students, sbd) {
+    if (/\?/.test(sbd || '')) return null; // còn cột chưa đọc được: không ghép tên theo SBD thiếu số
     var k = sbdKey(sbd); if (!k) return null;
     for (var i = 0; i < (students || []).length; i++) if (sbdKey(students[i].sbd) === k) return students[i];
     return null;

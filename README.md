@@ -8,9 +8,11 @@
 
 - **Đọc được 3 loại phiếu đang dùng**
   - Phiếu BGD – THPT 2025 (40 câu ABCD + 8 câu Đúng/Sai + 6 câu trả lời ngắn, SBD 6 số, mã đề 3 số). Phiếu in mực hồng hay photo đen trắng đều đọc được.
+  - Phiếu chuẩn Bộ GD – in đen (SBD 8 số, mã đề 4 số).
   - ZipGrade – 50 câu ABCD (SBD 4 số, mã đề A–E).
   - ZipGrade – THPT 18 – 4 – 6 (SBD 4 số, mã đề A–D).
   - Ngoài ra có thể tự thiết kế và in **phiếu riêng**.
+- **SBD hai dạng:** `7900xxxx` (8 số) và `xxxx` (4 số) được coi là cùng một học sinh. Danh sách lớp ghi dạng nào cũng ghép được; file CSV và Excel xuất ra dùng dạng 4 số.
 - **Quét bằng camera:** camera tự nhận ra phiếu và tự chụp khi giữ yên. Chấm được cả phiếu nghiêng, xoay ngang, lộn ngược, giấy hơi cong hoặc có bóng đổ. Cũng chấm được từ ảnh có sẵn (chọn nhiều ảnh một lúc).
 - **Cấu trúc đề linh hoạt:** chọn số câu dùng cho từng phần (Lý/Hoá/Sinh 18–4–6, Toán 12–4–6, Ngoại ngữ 40 câu, hoặc tuỳ chỉnh) và điểm từng phần.
 - **Nhiều mã đề, quy về đề gốc:** mỗi mã đề có đáp án riêng. Nhập thứ tự câu so với đề gốc (dán được nguyên hàng từ sheet MADE), app có thể **tự sinh đáp án các mã đề từ đề gốc** và cảnh báo khi thứ tự câu không khớp đáp án.
