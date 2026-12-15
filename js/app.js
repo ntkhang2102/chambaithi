@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.18.0';
+  var VERSION = '1.18.1';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -2431,6 +2431,24 @@
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(function () { });
   }
+  // v1.18.1: app mở sẵn lâu ngày vẫn chạy bản cũ → khi mở lại app / mỗi 15 phút so với bản trên web, có bản mới thì hiện nút Cập nhật
+  var updT = 0;
+  function newer(a, b) { a = a.split('.'); b = b.split('.'); for (var i = 0; i < 3; i++) { if (+a[i] !== +b[i]) return +a[i] > +b[i]; } return false; }
+  function checkUpdate() {
+    if (document.hidden || $('#updBar') || Date.now() - updT < 60000) return;
+    updT = Date.now();
+    fetch('sw.js?t=' + updT, { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+      var m = /cbt-(\d+\.\d+\.\d+)/.exec(t);
+      if (!m || !newer(m[1], VERSION) || $('#updBar')) return;
+      var b = document.createElement('div'); b.id = 'updBar'; b.className = 'upd-bar';
+      b.innerHTML = '<span class="grow">Có bản mới ' + m[1] + ' (đang dùng ' + VERSION + ')</span><button class="btn sm pri">Cập nhật</button>';
+      b.querySelector('button').onclick = function () { location.reload(); };
+      document.body.appendChild(b);
+    }).catch(function () { });
+  }
+  document.addEventListener('visibilitychange', checkUpdate);
+  setInterval(checkUpdate, 15 * 60000);
+  setTimeout(checkUpdate, 3000);
   render();
   window.ChamBaiThi = { D: function () { return D; }, Scan: Scan, render: render };
 })();

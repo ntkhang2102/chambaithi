@@ -226,3 +226,5 @@ button, .btn, .chip, .bottomnav a, .scan-btn { -webkit-user-select: none; user-s
 td.pk { width: 28px; }
 td.pk input, th input { width: 18px; height: 18px; }
 .topbar .logo { width: 30px; height: 30px; border-radius: 8px; flex: 0 0 auto; }
+.upd-bar { position: fixed; left: 10px; right: 10px; bottom: calc(76px + env(safe-area-inset-bottom)); z-index: 40; display: flex; align-items: center; gap: 10px; max-width: 520px; margin: 0 auto; padding: 10px 12px; border-radius: 12px; background: #1f4e79; color: #fff; font-size: 14px; box-shadow: 0 4px 16px rgba(0,0,0,.3); }
+@media print { .upd-bar { display: none; } }
