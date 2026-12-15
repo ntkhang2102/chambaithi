@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.18.1';
+  var VERSION = '1.19.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -918,6 +918,9 @@
 
   // ----- Kết quả -----
   // v1.10: lý do một bài nên xem lại (nghi chấm lỗi)
+  // v1.19: câu trắc nghiệm (Phần I, II) không tô – HS thường tô đủ nên có thể máy quét sót. Không tính trả lời ngắn.
+  function blankTN(g) { return (g.items || []).filter(function (it) { return (it.type === 'mcq' || it.type === 'tf') && !it.stu; }).map(function (it) { return (it.q + 1) + (it.type === 'tf' ? 'abcd'[it.sub] : ''); }); }
+  function blankText(a) { return 'bỏ trống ' + (a.length > 6 ? a.length + ' câu trắc nghiệm' : 'câu ' + a.join(', ')); }
   function reviewReasons(ex, r, g, s, st) {
     var out = [];
     if (r.chk === 'flag') out.push('đã đánh dấu');
@@ -928,8 +931,7 @@
     if (Object.keys(r.sus || {}).length) out.push('ô nghi ngờ');
     var items = (g.items || []).filter(function (it) { return it.type === 'mcq' || it.type === 'tf' || it.type === 'short'; });
     if (items.some(function (it) { return (it.type === 'mcq' || it.type === 'tf') && it.stu && String(it.stu).length > 1; })) out.push('tô nhiều ô');
-    var blank = items.filter(function (it) { return !it.stu; }).length;
-    if (items.length && blank / items.length >= 0.3) out.push('bỏ trống nhiều (' + blank + ')');
+    var bl = g.noKey ? [] : blankTN(g); if (bl.length) out.push(blankText(bl));
     return out;
   }
   function tabResults(ex, T, body) {
@@ -1123,6 +1125,7 @@
       var warns = [];
       if (!res.sbd || /\?/.test(res.sbd)) warns.push('SBD chưa đọc rõ'); else if (st.length && !s) warns.push('SBD không có trong DS lớp');
       if (g.noKey) warns.push('chưa có đáp án mã ' + esc(res.made || '?'));
+      var bl = g.noKey ? [] : blankTN(g); if (bl.length) warns.push('<b>' + blankText(bl) + '</b>');
       var nsus = Object.keys(res.sus || {}).length; if (nsus) warns.push(nsus + ' câu Phần III cần xem (ô vàng)');
       var same = sameSbd(ex, res); if (same.length) warns.push('<b>trùng SBD</b> với ' + same.length + ' bài khác (mã ' + same.map(function (x) { return esc(x.made || '?'); }).join(', ') + ') – nếu là HS khác hãy sửa SBD hoặc bấm 👤 để chọn HS');
       var tl = shortSec.map(function (si) {
@@ -1291,7 +1294,7 @@
     var html = '<div class="chips hscroll" style="margin-bottom:10px">' + views.map(function (v) { return '<button class="chip' + (v === cur ? ' on' : '') + '" data-v="' + v.id + '">' + esc(v.label) + '</button>'; }).join('') + '</div>';
     if (cur.id !== 'sum') {
       body.innerHTML = html + '<div class="card" style="padding:8px"><div class="row" style="margin-bottom:6px"><b class="grow small">' + esc(sheetTitle(cur.sh)) + '</b></div><div class="row" style="margin-bottom:8px;gap:6px;flex-wrap:wrap"><button class="btn sm" id="shCopy">&#128203; Copy ảnh</button><button class="btn sm pri" id="shImg">&#128247; Lưu ảnh / Chia sẻ</button><button class="btn sm" id="shPrint">&#128424; In</button></div>' + sheetHtml(cur.sh) +
-        '<div class="small mut" style="margin-top:6px">Vuốt ngang để xem hết các câu. Ô trắng: đúng · ô đỏ: sai (ghi đáp án học sinh tô) hoặc bỏ trống · cột CÂU: điểm câu Đúng/Sai (dòng thống kê: điểm TB của lớp). Điểm đỏ: dưới 5 hoặc 5 bạn thấp nhất · xanh: từ 8 hoặc 5 bạn cao nhất.</div></div>' +
+        '<div class="small mut" style="margin-top:6px">Vuốt ngang để xem hết các câu. Ô trắng: đúng · ô đỏ: sai (ghi đáp án học sinh tô), “-” là không tô · tiêu đề câu màu đỏ: có bài bỏ trống, nên xem lại · cột CÂU: điểm câu Đúng/Sai (dòng thống kê: điểm TB của lớp). Điểm đỏ: dưới 5 hoặc 5 bạn thấp nhất · xanh: từ 8 hoặc 5 bạn cao nhất.</div></div>' +
         '<div class="grid2"><button class="btn block" id="xls2">&#128202; Tải Excel</button><button class="btn block" id="csv2">&#128190; Tải CSV</button></div>';
       $('#shCopy').onclick = function () { copySheetPng(cur.sh, this); };
       $('#shPrint').onclick = function () { var b = this; b.disabled = true; setTimeout(function () { printSheetTable(cur.sh); b.disabled = false; }, 30); };
@@ -2158,6 +2161,7 @@
         if (dup) warns.push('tờ này đã chấm trước đó – đã cập nhật bài cũ');
         else if (same.length) warns.push('<b>trùng SBD</b> với ' + same.length + ' bài khác (mã ' + same.map(function (x) { return esc(x.made || '?'); }).join(', ') + ') – vẫn giữ cả hai; nếu là HS khác hãy sửa SBD');
         var multi = 0; g.items.forEach(function (it) { if (it.stu && it.stu.length > 1 && it.type !== 'short') multi++; });
+        var bl = g.noKey ? [] : blankTN(g); if (bl.length) warns.push('<b>' + blankText(bl) + '</b> – xem lại ảnh');
         if (multi) warns.push(multi + ' câu tô 2 ô');
         var nsus = Object.keys(res.sus || {}).length;
         if (nsus) warns.push(nsus + ' câu Phần III đã đọc lại / cần xem (ô vàng)');

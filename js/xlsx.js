@@ -35,11 +35,12 @@
   var STYLES = {
     '': {},
     title: { b: 1, sz: 14, fc: NAVY, h: 'left' },
-    titlec: { b: 1, sz: 14, fc: NAVY, h: 'center' },
+    titlec: { b: 1, sz: 14, fc: 'C00000', h: 'center' },
     bold: { b: 1, h: 'left' },
     boldc: { b: 1, h: 'center' },
     it: { i: 1, sz: 10, fc: '595959', h: 'left' },
     h: { b: 1, fc: WHITE, bg: NAVY, t: 1, h: 'center', w: 1 },
+    hred: { b: 1, fc: WHITE, bg: 'C00000', t: 1, h: 'center', w: 1 },
     h10: { b: 1, sz: 10, fc: WHITE, bg: NAVY, t: 1, h: 'center', w: 1 },
     h9: { b: 1, sz: 9, fc: WHITE, bg: NAVY, t: 1, h: 'center', w: 1 },
     h2: { b: 1, fc: NAVY, bg: 'D6E4F0', t: 1, h: 'center', w: 1 },
@@ -71,7 +72,7 @@
     bandh: { b: 1, bg: YEL, t: 1, h: 'center', w: 1 }
   };
   // Định dạng có điều kiện (đổi theo DATA): tên → [đậm, nghiêng, màu chữ, màu nền]
-  var DXF = { bad: [1, 0, '9C0006', 'FFC7CE'], good: [1, 0, '006100', 'C6EFCE'], warn: [0, 0, '9C5700', 'FFEB9C'], pbad: [1, 1, '9C0006', 'FFC7CE'], pwarn: [0, 1, '9C5700', 'FFEB9C'] };
+  var DXF = { hred: [1, 0, 'FFFFFF', 'C00000'], bad: [1, 0, '9C0006', 'FFC7CE'], good: [1, 0, '006100', 'C6EFCE'], warn: [0, 0, '9C5700', 'FFEB9C'], pbad: [1, 1, '9C0006', 'FFC7CE'], pwarn: [0, 1, '9C5700', 'FFEB9C'] };
   var ZEBRA = { c: 1, l: 1, n2: 1, cb: 1 }, ZEBRA_BG = 'F2F6FA';
   function spec(st) { return STYLES[st] || STYLES['']; }
   // Khung đậm: sh.boxes = [[r0, c0, r1, c1], ...] (chỉ số từ 0, gồm cả 2 đầu) → mỗi ô nhận mặt nạ cạnh đậm: 1 trái, 2 phải, 4 trên, 8 dưới

@@ -344,7 +344,7 @@
       var done = lines.filter(function (x) { return !x.absent && !x.g.noKey; }), n = done.length;
       // dòng thống kê câu sai
       cols.forEach(function (col, j) {
-        var ci = C0 + j, wrong = 0, pts = 0, R = rng(r0, ci, r1);
+        var ci = C0 + j, wrong = 0, pts = 0, blank = 0, R = rng(r0, ci, r1);
         if (col.kind === 'sep') {
           rows[1][ci] = null; rows[2][ci] = { v: '', s: 'yh' };
           for (var rr = 3; rr <= 5; rr++) rows[rr][ci] = { v: '', s: 'yh' };
@@ -354,8 +354,10 @@
         rows[2][ci] = { v: col.label, s: col.kind === 'tfq' ? 'h9' : col.kind === 'short' ? 'h10' : 'h' };
         done.forEach(function (x) {
           if (col.kind === 'tfq') { for (var sub = 0; sub < 4; sub++) { var it = find(x.b, col, sub); if (it && it.has && !it.ok) wrong++; } var tq0 = findTfq(x.b, col); pts += tq0 ? tq0.score || 0 : 0; }
-          else { var it2 = find(x.b, col); if (it2 && it2.has && !it2.ok) wrong++; }
+          else { var it2 = find(x.b, col); if (it2 && it2.has && !it2.ok) { wrong++; if (!it2.stu) blank++; } }
         });
+        // v1.19: trắc nghiệm HS thường tô đủ → câu có bài bỏ trống thì tiêu đề cột màu đỏ để xem lại (trả lời ngắn chỉ ghi "-", không cảnh báo)
+        if (blank && (col.kind === 'mcq' || col.kind === 'tf')) { rows[2][ci].s = 'hred'; rows[2][ci].x = 'h'; }
         var den = col.kind === 'tfq' ? n * 4 : n, pc = den ? Math.round(wrong * 100 / den) : 0;
         if (col.kind === 'tfq') {
           var subs = A1(3, ci + 1) + ':' + A1(3, ci + 4);
@@ -408,11 +410,11 @@
           var mc = MREF + arng(0, 2 + col.item, 99), kk = 'INDEX(' + mc + ',' + rM + ')';
           var S = 'INDEX(' + DR + ',' + rR + ',4*' + kk + '+9)', P = 'INDEX(' + DR + ',' + rR + ',4*' + kk + '+10)';
           var eq = col.kind === 'short' ? 'SUBSTITUTE(TRIM(' + S + '&""),",",".")=SUBSTITUTE(TRIM(' + P + '&""),",",".")' : 'UPPER(TRIM(' + S + '&""))=UPPER(TRIM(' + P + '&""))';
-          var f = 'IF(' + OFF + ',"",IF(TRIM(' + P + '&"")="","",IF(' + eq + ',"",IF(TRIM(' + S + '&"")=""," ",' + S + '&""))))';
+          var f = 'IF(' + OFF + ',"",IF(TRIM(' + P + '&"")="","",IF(' + eq + ',"",IF(TRIM(' + S + '&"")="","-",' + S + '&""))))';
           var it = g && !g.noKey ? find(g, col) : null, v = '', s = 'c';
           if (it && it.has && !it.ok) {
             var stu = col.kind === 'tf' ? tfLetter(it.stu) : col.kind === 'short' ? fmtShort(it.stu) : it.stu;
-            v = stu ? String(stu) : ' '; s = 'bad';
+            v = stu ? String(stu) : '-'; s = 'bad'; // v1.19: không tô → "-"
           }
           row[ci] = { v: v, s: s, x: 'c', f: f };
         });
@@ -504,6 +506,7 @@
       });
       if (lines.length) {
         runs.forEach(function (ru) { cf.push({ ref: A1(r0, ru[0]) + ':' + A1(r1, ru[1]), f: 'LEN(' + A1(r0, ru[0]) + ')>0', d: 'bad' }); });
+        cols.forEach(function (col, j) { if (col.kind === 'mcq' || col.kind === 'tf') cf.push({ ref: A1(2, C0 + j), f: 'COUNTIF(' + rng(r0, C0 + j, r1) + ',"-")>0', d: 'hred' }); });
         var F7 = A1(r0, E), k10 = maxS / 10;
         cf.push({ ref: rng(r0, E, r1), f: 'AND(ISNUMBER(' + F7 + '),' + F7 + '<5*' + k10 + ')', d: 'bad', stop: 1 });
         cf.push({ ref: rng(r0, E, r1), f: 'AND(ISNUMBER(' + F7 + '),OR(' + F7 + '>=8*' + k10 + ',AND(' + NB + '>=10,' + F7 + '>=LARGE(' + SC + ',5))))', d: 'good', stop: 1 });
@@ -657,7 +660,7 @@
         if (!it.ok) { wrong++; if (!it.stu) blank++; else { var v = col.kind === 'tf' ? tfLetter(it.stu) : col.kind === 'short' ? fmtShort(it.stu) : it.stu; wv[v] = (wv[v] || 0) + 1; } }
       });
       var ord = 'ABCDTF', top = Object.keys(wv).sort(function (a, b) { return wv[b] - wv[a] || ((ord.indexOf(a) + 1) || 99) - ((ord.indexOf(b) + 1) || 99); })[0], pct = graded.length ? wrong / graded.length : 0;
-      var row = [{ v: label, s: 'l' }, { v: baseKeyOf(col), s: 'c' }, { v: wrong, s: pct >= 0.5 ? 'bad' : pct >= 0.3 ? 'warn' : 'c', x: 'c', f: W }, { v: pct, s: 'pct', f: 'IF(' + NBm + '=0,0,' + A1(ri, 2) + '/' + NBm + ')' }, { v: blank, s: 'c', f: 'COUNTIF(' + R + '," ")' }];
+      var row = [{ v: label, s: 'l' }, { v: baseKeyOf(col), s: 'c' }, { v: wrong, s: pct >= 0.5 ? 'bad' : pct >= 0.3 ? 'warn' : 'c', x: 'c', f: W }, { v: pct, s: 'pct', f: 'IF(' + NBm + '=0,0,' + A1(ri, 2) + '/' + NBm + ')' }, { v: blank, s: 'c', f: 'COUNTIF(' + R + ',"-")' }];
       ['A', 'B', 'C', 'D'].forEach(function (L) { row.push(col.kind === 'mcq' ? { v: cnts[L], s: 'c', f: 'COUNTIF(' + R + ',"' + L + '")+IF(' + KEY + '="' + L + '",' + NBm + '-' + A1(ri, 2) + ',0)' } : { v: '', s: 'c' }); });
       var arr = col.kind === 'mcq' ? '{"A","B","C","D"}' : col.kind === 'tf' ? '{"T","F"}' : null;
       var topF = arr ? 'IFERROR(IF(MAX(COUNTIF(' + R + ',' + arr + '))=0,"",INDEX(' + arr + ',MATCH(MAX(COUNTIF(' + R + ',' + arr + ')),COUNTIF(' + R + ',' + arr + '),0))&" ("&MAX(COUNTIF(' + R + ',' + arr + '))&")"),"")' : null;
