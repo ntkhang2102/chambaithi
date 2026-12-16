@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var STORE = 'chambaithi.v1';
-  var VERSION = '1.19.0';
+  var VERSION = '1.20.0';
   var $ = function (s, el) { return (el || document).querySelector(s); };
   var $$ = function (s, el) { return Array.prototype.slice.call((el || document).querySelectorAll(s)); };
   function esc(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'); }
@@ -680,11 +680,11 @@
     $('#csvBtn').onclick = function () { exportCsv(ex, T); };
   }
 
-  function exportXlsx(ex, T) {
+  function exportXlsx(ex, T, byScore) {
     if (!(ex.results || []).length) { toast('Chưa có bài nào để xuất'); return; }
     var cls = classesOf(ex);
-    var blob = Report.statsWorkbook(T, examForReport(ex), cls);
-    download(blob, 'ThongKe_' + safeName(ex.name) + (cls.length === 1 ? '_' + safeName(cls[0].name) : '') + '.xlsx');
+    var blob = Report.statsWorkbook(T, examForReport(ex), cls, { byScore: byScore });
+    download(blob, 'ThongKe_' + safeName(ex.name) + (cls.length === 1 ? '_' + safeName(cls[0].name) : '') + (byScore ? '_theo_diem' : '') + '.xlsx');
   }
   function exportCsv(ex, T) {
     if (!(ex.results || []).length) { toast('Chưa có bài nào để xuất'); return; }
@@ -1286,21 +1286,24 @@
     var graded = (ex.results || []).map(function (r) { return Report.grade(T, ex, r); }).filter(function (g) { return !g.noKey; }).map(function (g) { return Report.baseView(T, ex, g); });
     var cfg = Report.cfgOf(T, ex), max = Report.maxScore(cfg);
     if (!graded.length) { body.innerHTML = '<div class="empty">Chưa có bài chấm (hoặc chưa có đáp án).</div>'; return; }
-    var sheets = Report.statsSheets(T, examForReport(ex), classesOf(ex)).filter(function (x) { return x.kind && x.kind !== 'map'; });
+    var sheets = Report.statsSheets(T, examForReport(ex), classesOf(ex), { byScore: tabStats.sort === 'score' }).filter(function (x) { return x.kind && x.kind !== 'map'; });
     var views = [{ id: 'sum', label: 'Tổng quan' }].concat(sheets.map(function (sh, i) {
       return { id: 's' + i, label: sh.kind === 'class' ? (sh.name === 'CHUNG' ? 'Cả khối' : 'Bảng điểm ' + (sh.name === 'THỐNG KÊ' ? '' : sh.name)) : sh.kind === 'rank' ? 'Xếp hạng lớp' : sh.kind === 'grade' ? 'Xếp loại' : 'Câu sai', sh: sh };
     }));
     var cur = views.filter(function (v) { return v.id === tabStats.view; })[0] || views[0];
     var html = '<div class="chips hscroll" style="margin-bottom:10px">' + views.map(function (v) { return '<button class="chip' + (v === cur ? ' on' : '') + '" data-v="' + v.id + '">' + esc(v.label) + '</button>'; }).join('') + '</div>';
+    // v1.20: bảng điểm có 2 cách xếp; ảnh, bản in và Excel tải từ đây theo đúng cách đang xem
+    var isCls = !!cur.sh && cur.sh.kind === 'class', byScore = isCls && tabStats.sort === 'score';
     if (cur.id !== 'sum') {
-      body.innerHTML = html + '<div class="card" style="padding:8px"><div class="row" style="margin-bottom:6px"><b class="grow small">' + esc(sheetTitle(cur.sh)) + '</b></div><div class="row" style="margin-bottom:8px;gap:6px;flex-wrap:wrap"><button class="btn sm" id="shCopy">&#128203; Copy ảnh</button><button class="btn sm pri" id="shImg">&#128247; Lưu ảnh / Chia sẻ</button><button class="btn sm" id="shPrint">&#128424; In</button></div>' + sheetHtml(cur.sh) +
+      body.innerHTML = html + '<div class="card" style="padding:8px"><div class="row" style="margin-bottom:6px"><b class="grow small">' + esc(sheetTitle(cur.sh)) + '</b></div>' +
+        (isCls ? '<div class="chips" style="margin-bottom:8px"><button class="chip' + (byScore ? '' : ' on') + '" data-sort="stt">Theo danh sách</button><button class="chip' + (byScore ? ' on' : '') + '" data-sort="score">Điểm cao → thấp</button></div>' : '') + '<div class="row" style="margin-bottom:8px;gap:6px;flex-wrap:wrap"><button class="btn sm" id="shCopy">&#128203; Copy ảnh</button><button class="btn sm pri" id="shImg">&#128247; Lưu ảnh / Chia sẻ</button><button class="btn sm" id="shPrint">&#128424; In</button></div>' + sheetHtml(cur.sh) +
         '<div class="small mut" style="margin-top:6px">Vuốt ngang để xem hết các câu. Ô trắng: đúng · ô đỏ: sai (ghi đáp án học sinh tô), “-” là không tô · tiêu đề câu màu đỏ: có bài bỏ trống, nên xem lại · cột CÂU: điểm câu Đúng/Sai (dòng thống kê: điểm TB của lớp). Điểm đỏ: dưới 5 hoặc 5 bạn thấp nhất · xanh: từ 8 hoặc 5 bạn cao nhất.</div></div>' +
         '<div class="grid2"><button class="btn block" id="xls2">&#128202; Tải Excel</button><button class="btn block" id="csv2">&#128190; Tải CSV</button></div>';
       $('#shCopy').onclick = function () { copySheetPng(cur.sh, this); };
       $('#shPrint').onclick = function () { var b = this; b.disabled = true; setTimeout(function () { printSheetTable(cur.sh); b.disabled = false; }, 30); };
       $('#shImg').onclick = function () {
         var b = this; b.disabled = true; b.textContent = 'Đang tạo ảnh…';
-        setTimeout(function () { sheetPng(cur.sh, function (blob) { b.disabled = false; b.innerHTML = '&#128247; Lưu ảnh / Chia sẻ'; shareOrDownload(blob, safeName(ex.name + '_' + cur.label) + '.png', ex.name); }); }, 30);
+        setTimeout(function () { sheetPng(cur.sh, function (blob) { b.disabled = false; b.innerHTML = '&#128247; Lưu ảnh / Chia sẻ'; shareOrDownload(blob, safeName(ex.name + '_' + cur.label + (byScore ? '_theo diem' : '')) + '.png', ex.name); }); }, 30);
       };
     } else {
       var sc = graded.map(function (g) { return g.score; });
@@ -1327,7 +1330,8 @@
         '<div class="grid2"><button class="btn pri block" id="xls2">&#128202; Tải Excel thống kê</button><button class="btn block" id="csv2">&#128190; Tải CSV (ZipGrade)</button></div>';
     }
     $$('[data-v]', body).forEach(function (b) { b.onclick = function () { tabStats.view = b.dataset.v; tabStats(ex, T, body); }; });
-    $('#xls2').onclick = function () { exportXlsx(ex, T); };
+    $$('[data-sort]', body).forEach(function (b) { b.onclick = function () { tabStats.sort = b.dataset.sort; tabStats(ex, T, body); }; });
+    $('#xls2').onclick = function () { exportXlsx(ex, T, byScore); };
     $('#csv2').onclick = function () { exportCsv(ex, T); };
   }
 

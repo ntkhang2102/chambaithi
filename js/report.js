@@ -257,8 +257,10 @@
   // ---------- Excel thống kê ----------
   // Các sheet kết quả đều là công thức lấy từ sheet DATA (định dạng ZipGrade) và sheet MÃ ĐỀ:
   // sửa / dán lại DATA thì bảng điểm, thống kê, xếp loại tự tính lại.
-  function statsWorkbook(T, exam, classes) { return XL.write(statsSheets(T, exam, classes)); }
-  function statsSheets(T, exam, classes) {
+  function statsWorkbook(T, exam, classes, opt) { return XL.write(statsSheets(T, exam, classes, opt)); }
+  // opt.byScore: bảng điểm xếp theo điểm cao → thấp (mặc định theo thứ tự danh sách lớp)
+  function statsSheets(T, exam, classes, opt) {
+    var byScore = !!(opt && opt.byScore);
     classes = (classes || []).filter(Boolean);
     var cfg = cfgOf(T, exam), XLc = XL.colName;
     var students = [];
@@ -322,12 +324,19 @@
     all.forEach(function (x) { if (x.st) taken[students.indexOf(x.st)] = 1; });
     students.forEach(function (st, i) { if (!taken[i]) all.push({ absent: true, st: st, nm: { ho: st.ho, ten: st.ten }, lop: st.lop, idx: i }); });
     all.sort(function (a, b) { return a.idx - b.idx; });
+    // v1.20: xếp theo điểm cao → thấp; bằng điểm thì giữ thứ tự danh sách; bài chưa có đáp án rồi tới HS chưa có bài ở cuối.
+    // Chỉ 1 lớp: bài ngoài danh sách vẫn nằm sau lớp (sheet XẾP LOẠI lấy điểm theo từng khối dòng liền nhau).
+    if (byScore) {
+      var rankKey = function (x) { return x.absent ? -2 : x.g.noKey ? -1 : x.b.score; };
+      all.sort(function (a, b) { return (multiClass ? 0 : (a.lop ? 0 : 1) - (b.lop ? 0 : 1)) || rankKey(b) - rankKey(a) || a.idx - b.idx; });
+    }
 
     function buildSheet(name, title, lines, withClass) {
       var info = ['STT', 'SBD', 'HỌ VÀ TÊN', ''].concat(withClass ? ['LỚP'] : []).concat(['Mã', 'ĐIỂM']);
       var E = info.length - 1, CM = E - 1, ACT = cfg.map(function (c, si) { return c.n > 0 ? si : -1; }).filter(function (v) { return v >= 0; }), PC = ACT.length > 1 ? ACT.length : 0, C0 = E + 1 + PC, LC = C0 + cols.length - 1;
       var HR = LC + 1, HM = LC + 2; // 2 cột phụ (ẩn): dòng trong DATA, dòng mã đề trong MÃ ĐỀ
       var r0 = 6, last = r0 + lines.length, r1 = Math.max(r0, last - 1);
+      if (byScore) title += ' (ĐIỂM CAO → THẤP)';
       var rows = [[{ v: title, s: 'titlec' }], [], [], [], [], []], merges = ['A1:' + XLc(LC) + '1'], heights = [18, 14.4, 30];
       info.forEach(function (h, i) { rows[2][i] = { v: h, s: 'h' }; });
       merges.push('C3:D3');
